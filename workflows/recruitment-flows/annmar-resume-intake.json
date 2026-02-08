@@ -1,0 +1,798 @@
+{
+  "name": "AnnMar Resume Intake Processor",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "annmar/resume-uploaded",
+        "options": {}
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000001",
+      "name": "Webhook: Resume Uploaded",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        160,
+        672
+      ],
+      "webhookId": "annmar-resume"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.body.resume_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000002",
+      "name": "Download Resume",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        544,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'Extract structured data from this resume. Return ONLY valid JSON with these fields: full_name (string), current_role (string), email (string), phone (string), linkedin_url (string or null), clinical_exp_years (integer), therapeutic_areas (array of strings from: Oncology, Cardiology, Neurology, Dermatology, Endocrinology, Gastroenterology, Hematology, Immunology, Infectious Disease, Nephrology, Neurology, Ophthalmology, Orthopedics, Pulmonology, Rare Disease, Rheumatology, Urology, Vaccines, Device), phase_experience (array from: I, II, III, IV), systems (array from: Medidata Rave, Veeva Vault, Oracle Inform, Oracle Siebel CTMS, Medrio, Castor EDC, REDCap, OpenClinica, Clario, Signant Health, Florence eBinders), certifications (array from: GCP, CCRC, CCRA, ACRP-CP, SOCRA CCRP, RAC, CQA), gcp_certified (boolean), location (string or null), expected_salary (number or null), notice_period (string or null). Resume text: ' + $('Download Resume').first().json.data }] }] }) }}",
+        "options": {}
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000003",
+      "name": "Send to Gemini API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        928,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst candidateId = $('Webhook: Resume Uploaded').first().json.body.candidate_id;\nconst resumeUrl = $('Webhook: Resume Uploaded').first().json.body.resume_url;\n\nlet text = response.candidates?.[0]?.content?.parts?.[0]?.text || '';\n\n// Strip markdown code block if present\ntext = text.replace(/^```json\\n?/, '').replace(/\\n?```$/, '').trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(text);\n} catch (e) {\n  return { json: { error: 'Failed to parse Gemini response', raw: text, candidate_id: candidateId } };\n}\n\nreturn {\n  json: {\n    candidate_id: candidateId,\n    resume_url: resumeUrl,\n    ...parsed,\n    resume_parsed_json: parsed\n  }\n};"
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000004",
+      "name": "Parse Gemini Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $input.first().json;\nlet score = 0;\nconst gaps = [];\n\n// Technical & Regulatory (25 pts)\nif (c.gcp_certified) score += 10; else gaps.push('GCP certification not confirmed');\nif ((c.certifications || []).length > 0) score += 5;\nif ((c.phase_experience || []).length >= 2) score += 5;\nif (c.clinical_exp_years >= 3) score += 5;\nelse if (c.clinical_exp_years < 2) gaps.push('Less than 2 years clinical experience');\n\n// Operational & Systems (25 pts)\nconst systems = c.systems || [];\nif (systems.length >= 2) score += 10;\nelse if (systems.length === 1) score += 5;\nelse gaps.push('No EDC/CTMS system experience');\nconst topSystems = ['Medidata Rave', 'Veeva Vault', 'Oracle Inform'];\nif (systems.some(s => topSystems.includes(s))) score += 10;\nif ((c.therapeutic_areas || []).length >= 2) score += 5;\n\n// Soft Skills (25 pts - baseline, requires interview)\nscore += 15;\n\n// Logistics (25 pts)\nif (c.expected_salary) score += 5;\nif (c.notice_period) score += 5;\nif (c.location) score += 5;\nscore += 10;\n\nreturn {\n  json: {\n    candidate_id: c.candidate_id,\n    resume_url: c.resume_url,\n    resume_parsed_json: c.resume_parsed_json,\n    full_name: c.full_name,\n    email: c.email,\n    current_role: c.current_role,\n    phone: c.phone,\n    clinical_exp_years: c.clinical_exp_years || 0,\n    therapeutic_areas: c.therapeutic_areas || [],\n    phase_experience: c.phase_experience || [],\n    systems: c.systems || [],\n    certifications: c.certifications || [],\n    gcp_certified: c.gcp_certified || false,\n    location: c.location,\n    expected_salary: c.expected_salary,\n    notice_period: c.notice_period,\n    competency_score: Math.min(score, 100),\n    operational_gaps: gaps.join('; ') || null,\n    ai_vetting_summary: 'Automated screening: ' + Math.min(score, 100) + '/100. ' + gaps.length + ' gaps identified.'\n  }\n};"
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000005",
+      "name": "Run Screening Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1696,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "annmar_recr_candidate_profiles",
+        "matchingColumns": [
+          "id"
+        ],
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "id",
+              "fieldValue": "={{ $json.candidate_id }}"
+            },
+            {
+              "fieldId": "resume_url",
+              "fieldValue": "={{ $json.resume_url }}"
+            },
+            {
+              "fieldId": "resume_parsed_json",
+              "fieldValue": "={{ JSON.stringify($json.resume_parsed_json) }}"
+            },
+            {
+              "fieldId": "competency_score",
+              "fieldValue": "={{ $json.competency_score }}"
+            },
+            {
+              "fieldId": "operational_gaps",
+              "fieldValue": "={{ $json.operational_gaps }}"
+            },
+            {
+              "fieldId": "ai_vetting_summary",
+              "fieldValue": "={{ $json.ai_vetting_summary }}"
+            },
+            {
+              "fieldId": "full_name",
+              "fieldValue": "={{ $json.full_name }}"
+            },
+            {
+              "fieldId": "email",
+              "fieldValue": "={{ $json.email }}"
+            },
+            {
+              "fieldId": "\"current_role\"",
+              "fieldValue": "={{ $json.current_role }}"
+            },
+            {
+              "fieldId": "phone",
+              "fieldValue": "={{ $json.phone }}"
+            },
+            {
+              "fieldId": "clinical_exp_years",
+              "fieldValue": "={{ $json.clinical_exp_years }}"
+            },
+            {
+              "fieldId": "therapeutic_areas",
+              "fieldValue": "={{ JSON.stringify($json.therapeutic_areas) }}"
+            },
+            {
+              "fieldId": "phase_experience",
+              "fieldValue": "={{ JSON.stringify($json.phase_experience) }}"
+            },
+            {
+              "fieldId": "systems",
+              "fieldValue": "={{ JSON.stringify($json.systems) }}"
+            },
+            {
+              "fieldId": "certifications",
+              "fieldValue": "={{ JSON.stringify($json.certifications) }}"
+            },
+            {
+              "fieldId": "gcp_certified",
+              "fieldValue": "={{ $json.gcp_certified }}"
+            },
+            {
+              "fieldId": "location",
+              "fieldValue": "={{ $json.location }}"
+            },
+            {
+              "fieldId": "expected_salary",
+              "fieldValue": "={{ $json.expected_salary }}"
+            },
+            {
+              "fieldId": "notice_period",
+              "fieldValue": "={{ $json.notice_period }}"
+            }
+          ]
+        }
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000006",
+      "name": "Update Candidate Profile",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $('Run Screening Score').first().json;\n\nconst scoreColor = c.competency_score >= 75 ? '#16a34a' : c.competency_score >= 50 ? '#d97706' : '#dc2626';\nconst scoreLabel = c.competency_score >= 75 ? 'Strong Candidate' : c.competency_score >= 50 ? 'Moderate Candidate' : 'Needs Review';\nconst therapeuticList = (c.therapeutic_areas || []).join(', ') || 'None detected';\nconst systemsList = (c.systems || []).join(', ') || 'None detected';\nconst certsList = (c.certifications || []).join(', ') || 'None detected';\nconst phaseList = (c.phase_experience || []).map(p => 'Phase ' + p).join(', ') || 'None detected';\nconst gapsText = c.operational_gaps || 'No gaps identified';\nconst timestamp = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 24px 32px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 22px;\">Resume Parsed &amp; Scored</h1>\n    <p style=\"color: #93c5fd; margin: 8px 0 0 0; font-size: 14px;\">AnnMar Consulting | AI Resume Intake</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 24px;\">A new resume has been automatically parsed and scored by the AnnMar AI pipeline.</p>\n\n    <div style=\"background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #1e3a5f; margin: 0 0 16px 0; font-size: 16px;\">Candidate Overview</h3>\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n        <tr><td style=\"padding: 6px 0; color: #6b7280; width: 160px;\">Name</td><td style=\"padding: 6px 0; font-weight: 600;\">${c.full_name || 'Not extracted'}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Email</td><td style=\"padding: 6px 0;\">${c.email || 'Not extracted'}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Current Role</td><td style=\"padding: 6px 0;\">${c.current_role || 'Not extracted'}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Clinical Experience</td><td style=\"padding: 6px 0;\">${c.clinical_exp_years} years</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">GCP Certified</td><td style=\"padding: 6px 0;\">${c.gcp_certified ? 'Yes' : 'No'}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Location</td><td style=\"padding: 6px 0;\">${c.location || 'Not specified'}</td></tr>\n      </table>\n    </div>\n\n    <div style=\"text-align: center; margin-bottom: 24px;\">\n      <div style=\"display: inline-block; background-color: ${scoreColor}; color: #ffffff; padding: 16px 32px; border-radius: 8px;\">\n        <div style=\"font-size: 36px; font-weight: 700;\">${c.competency_score}/100</div>\n        <div style=\"font-size: 14px; margin-top: 4px;\">${scoreLabel}</div>\n      </div>\n    </div>\n\n    <div style=\"background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #1e3a5f; margin: 0 0 16px 0; font-size: 16px;\">Clinical Profile</h3>\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n        <tr><td style=\"padding: 6px 0; color: #6b7280; width: 160px;\">Therapeutic Areas</td><td style=\"padding: 6px 0;\">${therapeuticList}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Phase Experience</td><td style=\"padding: 6px 0;\">${phaseList}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Systems</td><td style=\"padding: 6px 0;\">${systemsList}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Certifications</td><td style=\"padding: 6px 0;\">${certsList}</td></tr>\n      </table>\n    </div>\n\n    ${c.operational_gaps ? `\n    <div style=\"background-color: #fefce8; border: 1px solid #fde68a; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #92400e; margin: 0 0 12px 0; font-size: 16px;\">Operational Gaps</h3>\n      <p style=\"margin: 0; font-size: 14px; line-height: 1.6; color: #78350f;\">${gapsText}</p>\n    </div>\n    ` : ''}\n\n    <div style=\"text-align: center; margin: 24px 0;\">\n      <a href=\"https://annmar.nuworld.cloud/dashboard/candidates/${c.candidate_id}\" style=\"display: inline-block; background-color: #0f3460; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">View Candidate Profile</a>\n    </div>\n\n    <div style=\"margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e8f0;\">\n      <p style=\"font-size: 12px; color: #9ca3af; margin: 0;\">Processed at ${timestamp} | Candidate ID: ${c.candidate_id}</p>\n    </div>\n  </div>\n</div>\n`;\n\nreturn {\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: 'Resume Parsed: ' + (c.full_name || 'Unknown') + ' \\u2014 Score: ' + c.competency_score + '/100',\n    html: html,\n    candidate_id: c.candidate_id\n  }\n};"
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000007",
+      "name": "Build Admin Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000008",
+      "name": "Send Admin Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2848,
+        672
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Candidate Intake"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "date": "={{ $now.toISOString().split('T')[0] }}",
+            "candidate_name": "={{ $('Run Screening Score').first().json.full_name }}",
+            "email": "={{ $('Run Screening Score').first().json.email }}",
+            "score": "={{ $('Run Screening Score').first().json.competency_score }}",
+            "therapeutic_areas": "={{ ($('Run Screening Score').first().json.therapeutic_areas || []).join(', ') }}",
+            "systems": "={{ ($('Run Screening Score').first().json.systems || []).join(', ') }}",
+            "gaps": "={{ $('Run Screening Score').first().json.operational_gaps || 'None' }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000009",
+      "name": "Append to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3232,
+        672
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "resume_parsed"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "candidate"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Run Screening Score').first().json.candidate_id }}"
+            }
+          ]
+        }
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000010",
+      "name": "Log Activity",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        3616,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000011",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        160,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const error = $input.first().json;\n\nconst errorDetails = {\n  workflow: 'AnnMar Resume Intake Processor',\n  errorMessage: error.execution?.error?.message || 'Unknown error',\n  errorNode: error.execution?.lastNodeExecuted || 'Unknown node',\n  executionId: error.execution?.id || 'N/A',\n  timestamp: new Date().toISOString(),\n  executionUrl: error.execution?.url || 'N/A'\n};\n\nconst errorHTML = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;\">\n  <div style=\"background-color: #991b1b; padding: 20px 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: #ffffff; margin: 0; font-size: 18px;\">Resume Intake Workflow Error</h2>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n      <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b; width: 140px;\">Workflow</td>\n        <td style=\"padding: 10px 12px;\">${errorDetails.workflow}</td>\n      </tr>\n      <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Failed Node</td>\n        <td style=\"padding: 10px 12px; font-weight: 600;\">${errorDetails.errorNode}</td>\n      </tr>\n      <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution ID</td>\n        <td style=\"padding: 10px 12px; font-family: monospace; font-size: 13px;\">${errorDetails.executionId}</td>\n      </tr>\n      <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Timestamp</td>\n        <td style=\"padding: 10px 12px;\">${errorDetails.timestamp}</td>\n      </tr>\n      <tr>\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution URL</td>\n        <td style=\"padding: 10px 12px;\"><a href=\"${errorDetails.executionUrl}\" style=\"color: #2563eb;\">${errorDetails.executionUrl}</a></td>\n      </tr>\n    </table>\n    <div style=\"background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 16px; margin-top: 16px;\">\n      <h4 style=\"color: #991b1b; margin: 0 0 8px 0; font-size: 14px;\">Error Message</h4>\n      <p style=\"margin: 0; font-size: 13px; font-family: monospace; color: #7f1d1d; white-space: pre-wrap;\">${errorDetails.errorMessage}</p>\n    </div>\n    <p style=\"margin: 20px 0 0 0; font-size: 13px; color: #9ca3af;\">This is an automated error alert from AnnMar Consulting n8n workflows. Check the n8n execution log for full details.</p>\n  </div>\n</div>\n`;\n\nreturn {\n  json: {\n    subject: '[ERROR] Resume Intake Failed: ' + errorDetails.errorNode,\n    html: errorHTML\n  }\n};"
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000012",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-900000000013",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        928,
+        1200
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR RESUME INTAKE PROCESSOR v2\n==================================\n\nAI-powered resume parsing and candidate scoring\nfor AnnMar Consulting's clinical research\nrecruitment platform.\n\nv2 ENHANCEMENTS:\n+ Gemini API retry with Pro model on failure\n+ Parse failure fallback (minimal profile)\n+ Callback to Next.js after processing\n+ Graceful degradation for AI failures\n\nWORKFLOW: 15 Main Nodes + 3 Error Nodes\n1. Webhook: Resume Uploaded (POST)\n2. Download Resume (HTTP GET)\n3. Send to Gemini API (Flash model)\n4. Check Gemini Success (IF)\n   True: Parse Gemini Response\n   False: Retry Gemini (Pro model) -> Parse\n5. Parse Gemini Response (Code)\n6. Check Parse Success (IF)\n   True: Run Screening Score\n   False: Fallback Score (manual review)\n7. Run Screening Score (Code)\n8. Update Candidate Profile (Supabase)\n9. Build Admin Notification (Code)\n10. Send Admin Notification (Gmail)\n11. Append to Sheets (Google Sheets)\n12. Log Activity (Supabase)\n13. Callback to Next.js (HTTP POST)\n\nENV VARS NEEDED:\n  GEMINI_API_KEY, NEXT_PUBLIC_APP_URL,\n  WEBHOOK_SECRET (optional)",
+        "height": 720,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        0
+      ],
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-a00000000001",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## RESUME DOWNLOAD\n==================\n\nHTTP GET request to Supabase Storage\nsigned URL provided in the webhook payload.\n\nINPUT:\n  resume_url = Supabase Storage signed URL\n  (pre-signed by Next.js API before webhook)\n\nOUTPUT:\n  Response body contains the resume text\n  content extracted from the PDF/document.\n\nNOTE: The signed URL must include\nthe download token for Supabase Storage.\nExpiry should be set to at least 5 minutes.\n\nSUPPORTED FORMATS:\n  PDF, DOCX, TXT\n  (Gemini handles text extraction)",
+        "height": 480,
+        "width": 368,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        48,
+        0
+      ],
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-a00000000002",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## AI PROCESSING (GEMINI) v2\n=========================\n\nSEND TO GEMINI (Node 3):\n  Model: gemini-1.5-flash (primary)\n  API Key: $env.GEMINI_API_KEY\n\nCHECK GEMINI SUCCESS (Node 4):\n  Validates response has content\n  True: proceed to Parse\n  False: retry with Pro model\n\nRETRY GEMINI (Node 4b):\n  Model: gemini-1.5-pro (fallback)\n  Timeout: 30s (longer for Pro)\n\nPARSE RESPONSE (Node 5):\n  Extracts text from Gemini response\n  Strips markdown code blocks\n  Handles JSON parse errors\n\nCHECK PARSE SUCCESS (Node 6):\n  True: Run scoring algorithm\n  False: Create minimal fallback profile\n  (sets competency_score=0, flags for review)\n\nFALLBACK SCORE (Node 6b):\n  Creates minimal candidate record\n  Sets operational_gaps to flag manual review\n  Preserves candidate_id and resume_url",
+        "height": 560,
+        "width": 432,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        752,
+        0
+      ],
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-a00000000003",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## SCREENING SCORE\n==================\n\n4-DIMENSION RUBRIC (100 pts max):\n\nTECHNICAL & REGULATORY (25 pts):\n  +10 GCP certified\n  +5  Has certifications\n  +5  2+ phase experience levels\n  +5  3+ years clinical experience\n\nOPERATIONAL & SYSTEMS (25 pts):\n  +10 2+ EDC/CTMS systems\n  +5  1 system only\n  +10 Top-tier system (Medidata/Veeva/Inform)\n  +5  2+ therapeutic areas\n\nSOFT SKILLS (25 pts):\n  +15 Baseline (requires interview)\n\nLOGISTICS (25 pts):\n  +5  Expected salary provided\n  +5  Notice period provided\n  +5  Location provided\n  +10 Baseline availability\n\nGAPS TRACKED:\n  - GCP not confirmed\n  - <2 years experience\n  - No EDC/CTMS systems",
+        "height": 600,
+        "width": 368,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1520,
+        0
+      ],
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-a00000000004",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## NOTIFICATION & LOGGING\n=========================\n\nADMIN NOTIFICATION (Nodes 7-8):\n  Branded HTML email to admin with:\n  - Candidate overview (name, role, exp)\n  - Color-coded competency score\n    Green (75+), Amber (50-74), Red (<50)\n  - Clinical profile details\n  - Operational gaps (if any)\n  - Direct link to candidate dashboard\n\nGOOGLE SHEETS (Node 9):\n  Appends to 'Candidate Intake' tab:\n  date, candidate_name, email, score,\n  therapeutic_areas, systems, gaps\n\nACTIVITY LOG (Node 10):\n  Records 'resume_parsed' action in\n  annmar_recr_activity_log table\n  with entity_type='candidate'\n\nSETUP:\n  Replace SPREADSHEET_ID with actual ID\n  Create 'Candidate Intake' tab with headers",
+        "height": 560,
+        "width": 432,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2320,
+        0
+      ],
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-a00000000005",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n=================\n\nCatches any workflow failures and\nsends an alert email to admin.\n\nERROR TRIGGER (Node 11):\n  Activates on any node failure\n\nFORMAT ERROR (Node 12):\n  Extracts: workflow name, error message,\n  failed node, execution ID, timestamp\n  Generates branded error report HTML\n\nSEND ALERT (Node 13):\n  Emails error report to\n  admin@annmarconsulting.com\n\nCOMMON ERRORS:\n  Gemini API 429 = rate limit exceeded\n  Gemini API 400 = malformed resume text\n  Supabase 404 = candidate_id not found\n  Permission denied = wrong Supabase key\n  Gmail 401 = reconnect OAuth2 credentials",
+        "height": 480,
+        "width": 400,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        48,
+        880
+      ],
+      "id": "f4a1b2c3-d4e5-4f6a-7b8c-a00000000006",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-gemini-response",
+              "leftValue": "={{ $json.candidates?.[0]?.content?.parts?.[0]?.text ? true : false }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "check-gemini-v2-001",
+      "name": "Check Gemini Success",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'Extract structured data from this resume. Return ONLY valid JSON with these fields: full_name (string), current_role (string), email (string), phone (string), linkedin_url (string or null), clinical_exp_years (integer), therapeutic_areas (array of strings from: Oncology, Cardiology, Neurology, Dermatology, Endocrinology, Gastroenterology, Hematology, Immunology, Infectious Disease, Nephrology, Neurology, Ophthalmology, Orthopedics, Pulmonology, Rare Disease, Rheumatology, Urology, Vaccines, Device), phase_experience (array from: I, II, III, IV), systems (array from: Medidata Rave, Veeva Vault, Oracle Inform, Oracle Siebel CTMS, Medrio, Castor EDC, REDCap, OpenClinica, Clario, Signant Health, Florence eBinders), certifications (array from: GCP, CCRC, CCRA, ACRP-CP, SOCRA CCRP, RAC, CQA), gcp_certified (boolean), location (string or null), expected_salary (number or null), notice_period (string or null). Resume text: ' + $('Download Resume').first().json.data }] }] }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "retry-gemini-v2-002",
+      "name": "Retry Gemini (Pro Model)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        912
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-parse-ok",
+              "leftValue": "={{ $json.error ? false : true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "check-parse-v2-003",
+      "name": "Check Parse Success",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1504,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const webhook = $('Webhook: Resume Uploaded').first().json.body;\nconst parseResult = $input.first().json;\n\n// Parsing failed — create minimal candidate record\nreturn {\n  json: {\n    candidate_id: webhook.candidate_id,\n    resume_url: webhook.resume_url,\n    resume_parsed_json: { error: parseResult.error, raw_excerpt: (parseResult.raw || '').substring(0, 500) },\n    full_name: null,\n    email: null,\n    current_role: null,\n    phone: null,\n    clinical_exp_years: 0,\n    therapeutic_areas: [],\n    phase_experience: [],\n    systems: [],\n    certifications: [],\n    gcp_certified: false,\n    location: null,\n    expected_salary: null,\n    notice_period: null,\n    competency_score: 0,\n    operational_gaps: 'AI parsing failed — manual review required',\n    ai_vetting_summary: 'Automated parsing failed. Resume requires manual review. Error: ' + (parseResult.error || 'Unknown')\n  }\n};"
+      },
+      "id": "fallback-score-v2-004",
+      "name": "Fallback Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1504,
+        912
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NEXT_PUBLIC_APP_URL || 'https://annmar.vercel.app' }}/api/webhooks/resume-processed",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-webhook-secret",
+              "value": "={{ $env.WEBHOOK_SECRET || '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"candidate_id\": \"{{ $('Run Screening Score').first().json.candidate_id || $json.candidate_id }}\",\n  \"competency_score\": {{ $('Run Screening Score').first().json.competency_score || $json.competency_score || 0 }},\n  \"status\": \"processed\",\n  \"had_parse_error\": {{ $json.operational_gaps === 'AI parsing failed — manual review required' ? true : false }}\n}",
+        "options": {
+          "timeout": 10000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 0
+            }
+          }
+        }
+      },
+      "id": "callback-nextjs-v2-005",
+      "name": "Callback to Next.js",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4000,
+        672
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook: Resume Uploaded": {
+      "main": [
+        [
+          {
+            "node": "Download Resume",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Resume": {
+      "main": [
+        [
+          {
+            "node": "Send to Gemini API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Gemini API": {
+      "main": [
+        [
+          {
+            "node": "Check Gemini Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Gemini Success": {
+      "main": [
+        [
+          {
+            "node": "Parse Gemini Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retry Gemini (Pro Model)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Gemini (Pro Model)": {
+      "main": [
+        [
+          {
+            "node": "Parse Gemini Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Gemini Response": {
+      "main": [
+        [
+          {
+            "node": "Check Parse Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Parse Success": {
+      "main": [
+        [
+          {
+            "node": "Run Screening Score",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Score": {
+      "main": [
+        [
+          {
+            "node": "Update Candidate Profile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Screening Score": {
+      "main": [
+        [
+          {
+            "node": "Update Candidate Profile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Candidate Profile": {
+      "main": [
+        [
+          {
+            "node": "Build Admin Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Admin Notification": {
+      "main": [
+        [
+          {
+            "node": "Send Admin Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Admin Notification": {
+      "main": [
+        [
+          {
+            "node": "Append to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Sheets": {
+      "main": [
+        [
+          {
+            "node": "Log Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Activity": {
+      "main": [
+        [
+          {
+            "node": "Callback to Next.js",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Resume Intake",
+      "id": "annmar-tag-003"
+    },
+    {
+      "name": "AI Processing",
+      "id": "annmar-tag-004"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-07T21:56:54.374Z",
+  "versionId": "annmar-resume-intake-v2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  }
+}

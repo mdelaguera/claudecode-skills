@@ -1,0 +1,278 @@
+{
+  "name": "AnnMar Certification & Ownership Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Daily 8am Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [480, 480]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_candidate_profiles",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "interview_stage=neq.not_hired&interview_stage=neq.withdrawn"
+      },
+      "id": "query-candidates",
+      "name": "Query Active Candidates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [880, 480],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_placements",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "status=neq.terminated"
+      },
+      "id": "query-placements",
+      "name": "Query Active Placements",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [880, 680],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const candidates = $('Query Active Candidates').all();\nconst placements = $('Query Active Placements').all();\nconst now = new Date();\nconst alerts = [];\n\n// Build placement lookup by candidate_id\nconst placementMap = {};\nfor (const p of placements) {\n  const cid = p.json.candidate_id;\n  if (!placementMap[cid]) placementMap[cid] = [];\n  placementMap[cid].push(p.json);\n}\n\nfor (const item of candidates) {\n  const c = item.json;\n\n  // Check GCP certification renewal (if certified, remind annually)\n  if (c.gcp_certified) {\n    // Check certifications array for GCP expiry hints\n    const certs = c.certifications || [];\n    if (certs.includes('GCP')) {\n      // GCP training typically needs renewal every 2-3 years\n      // Flag if candidate hasn't been updated in 2 years\n      const updatedAt = new Date(c.updated_at || c.created_at);\n      const daysSinceUpdate = Math.ceil((now.getTime() - updatedAt.getTime()) / (1000 * 60 * 60 * 24));\n      if (daysSinceUpdate > 730) {\n        alerts.push({\n          json: {\n            type: 'gcp_renewal',\n            severity: 'warning',\n            color: '#d97706',\n            bgColor: '#fffbeb',\n            label: 'GCP RENEWAL',\n            candidateId: c.id,\n            candidateName: c.full_name,\n            candidateEmail: c.email,\n            message: 'GCP certification may need renewal (last updated ' + daysSinceUpdate + ' days ago)',\n            daysOverdue: daysSinceUpdate - 730\n          }\n        });\n      }\n    }\n  }\n\n  // Check ownership expiry (12-month candidate ownership)\n  if (c.ownership_expires_at) {\n    const expiryDate = new Date(c.ownership_expires_at);\n    const daysToExpiry = Math.ceil((expiryDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));\n\n    if (daysToExpiry <= 0) {\n      alerts.push({\n        json: {\n          type: 'ownership_expired',\n          severity: 'critical',\n          color: '#dc2626',\n          bgColor: '#fef2f2',\n          label: 'OWNERSHIP EXPIRED',\n          candidateId: c.id,\n          candidateName: c.full_name,\n          candidateEmail: c.email,\n          message: 'Candidate ownership expired ' + Math.abs(daysToExpiry) + ' days ago',\n          daysOverdue: Math.abs(daysToExpiry)\n        }\n      });\n    } else if (daysToExpiry <= 30) {\n      alerts.push({\n        json: {\n          type: 'ownership_expiring',\n          severity: 'critical',\n          color: '#dc2626',\n          bgColor: '#fef2f2',\n          label: 'CRITICAL',\n          candidateId: c.id,\n          candidateName: c.full_name,\n          candidateEmail: c.email,\n          message: 'Candidate ownership expires in ' + daysToExpiry + ' days',\n          daysOverdue: 0\n        }\n      });\n    } else if (daysToExpiry <= 60) {\n      alerts.push({\n        json: {\n          type: 'ownership_expiring',\n          severity: 'warning',\n          color: '#d97706',\n          bgColor: '#fffbeb',\n          label: 'WARNING',\n          candidateId: c.id,\n          candidateName: c.full_name,\n          candidateEmail: c.email,\n          message: 'Candidate ownership expires in ' + daysToExpiry + ' days',\n          daysOverdue: 0\n        }\n      });\n    } else if (daysToExpiry <= 90) {\n      alerts.push({\n        json: {\n          type: 'ownership_expiring',\n          severity: 'info',\n          color: '#3b82f6',\n          bgColor: '#eff6ff',\n          label: 'EXPIRING SOON',\n          candidateId: c.id,\n          candidateName: c.full_name,\n          candidateEmail: c.email,\n          message: 'Candidate ownership expires in ' + daysToExpiry + ' days',\n          daysOverdue: 0\n        }\n      });\n    }\n  }\n\n  // Check placement guarantee dates\n  const candidatePlacements = placementMap[c.id] || [];\n  for (const p of candidatePlacements) {\n    if (p.guarantee_end_date) {\n      const guaranteeEnd = new Date(p.guarantee_end_date);\n      const daysToGuaranteeEnd = Math.ceil((guaranteeEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));\n\n      if (daysToGuaranteeEnd > 0 && daysToGuaranteeEnd <= 14) {\n        alerts.push({\n          json: {\n            type: 'guarantee_ending',\n            severity: 'warning',\n            color: '#d97706',\n            bgColor: '#fffbeb',\n            label: 'GUARANTEE ENDING',\n            candidateId: c.id,\n            candidateName: c.full_name,\n            candidateEmail: c.email,\n            message: '90-day guarantee period ends in ' + daysToGuaranteeEnd + ' days (placement ' + p.id.substring(0, 8) + ')',\n            daysOverdue: 0\n          }\n        });\n      }\n    }\n\n    // Check 30-day and 90-day check-in flags\n    if (p.start_date) {\n      const startDate = new Date(p.start_date);\n      const daysSinceStart = Math.ceil((now.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));\n\n      if (daysSinceStart >= 28 && daysSinceStart <= 35 && !p.check_in_30_day) {\n        alerts.push({\n          json: {\n            type: 'checkin_30day',\n            severity: 'warning',\n            color: '#d97706',\n            bgColor: '#fffbeb',\n            label: '30-DAY CHECK-IN',\n            candidateId: c.id,\n            candidateName: c.full_name,\n            candidateEmail: c.email,\n            message: '30-day check-in due for placement (started ' + daysSinceStart + ' days ago)',\n            daysOverdue: daysSinceStart - 30\n          }\n        });\n      }\n\n      if (daysSinceStart >= 88 && daysSinceStart <= 95 && !p.check_in_90_day) {\n        alerts.push({\n          json: {\n            type: 'checkin_90day',\n            severity: 'critical',\n            color: '#dc2626',\n            bgColor: '#fef2f2',\n            label: '90-DAY CHECK-IN',\n            candidateId: c.id,\n            candidateName: c.full_name,\n            candidateEmail: c.email,\n            message: '90-day check-in due for placement (guarantee period ending)',\n            daysOverdue: daysSinceStart - 90\n          }\n        });\n      }\n    }\n  }\n}\n\n// Sort by severity: critical first, then warning, then info\nconst severityOrder = { critical: 0, warning: 1, info: 2 };\nalerts.sort((a, b) => (severityOrder[a.json.severity] || 9) - (severityOrder[b.json.severity] || 9));\n\nreturn alerts.length > 0 ? alerts : [{ json: { empty: true } }];"
+      },
+      "id": "analyze-alerts",
+      "name": "Analyze Certifications & Ownership",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1300, 580]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-not-empty",
+              "leftValue": "={{ $json.empty }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "notTrue"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-has-alerts",
+      "name": "Has Alerts?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1700, 580]
+    },
+    {
+      "parameters": {
+        "jsCode": "const alerts = $input.all();\n\nconst criticalCount = alerts.filter(a => a.json.severity === 'critical').length;\nconst warningCount = alerts.filter(a => a.json.severity === 'warning').length;\nconst infoCount = alerts.filter(a => a.json.severity === 'info').length;\n\nconst alertRows = alerts.map(a => {\n  const d = a.json;\n  return `\n    <tr>\n      <td style=\"padding: 12px; border-bottom: 1px solid #e5e7eb;\">\n        <span style=\"background-color: ${d.bgColor}; color: ${d.color}; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600;\">${d.label}</span>\n      </td>\n      <td style=\"padding: 12px; border-bottom: 1px solid #e5e7eb; font-weight: 500;\">${d.candidateName}</td>\n      <td style=\"padding: 12px; border-bottom: 1px solid #e5e7eb;\">${d.type.replace(/_/g, ' ')}</td>\n      <td style=\"padding: 12px; border-bottom: 1px solid #e5e7eb;\">${d.message}</td>\n    </tr>`;\n}).join('');\n\nconst now = new Date();\nconst reportDate = now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\nconst subjectPrefix = criticalCount > 0 ? '[URGENT] ' : '';\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 720px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0; font-size: 20px;\">Certification & Ownership Monitor</h2>\n    <p style=\"color: #93c5fd; margin: 8px 0 0 0; font-size: 14px;\">AnnMar Consulting | ${reportDate}</p>\n  </div>\n\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <div style=\"display: flex; gap: 12px; margin-bottom: 24px;\">\n      <div style=\"flex: 1; text-align: center; padding: 16px; background: ${criticalCount > 0 ? '#fef2f2' : '#f0fdf4'}; border-radius: 8px;\">\n        <p style=\"font-size: 28px; font-weight: 800; color: ${criticalCount > 0 ? '#dc2626' : '#16a34a'}; margin: 0;\">${criticalCount}</p>\n        <p style=\"font-size: 12px; color: #6b7280; margin: 4px 0 0 0;\">Critical</p>\n      </div>\n      <div style=\"flex: 1; text-align: center; padding: 16px; background: ${warningCount > 0 ? '#fffbeb' : '#f0fdf4'}; border-radius: 8px;\">\n        <p style=\"font-size: 28px; font-weight: 800; color: ${warningCount > 0 ? '#d97706' : '#16a34a'}; margin: 0;\">${warningCount}</p>\n        <p style=\"font-size: 12px; color: #6b7280; margin: 4px 0 0 0;\">Warnings</p>\n      </div>\n      <div style=\"flex: 1; text-align: center; padding: 16px; background: #eff6ff; border-radius: 8px;\">\n        <p style=\"font-size: 28px; font-weight: 800; color: #3b82f6; margin: 0;\">${infoCount}</p>\n        <p style=\"font-size: 12px; color: #6b7280; margin: 4px 0 0 0;\">Info</p>\n      </div>\n    </div>\n\n    ${criticalCount > 0 ? `\n    <div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 16px; margin: 16px 0; border-radius: 4px;\">\n      <strong style=\"color: #991b1b;\">Action Required:</strong> ${criticalCount} critical alert(s) need immediate attention.\n    </div>` : ''}\n\n    <table style=\"width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;\">\n      <thead>\n        <tr style=\"background-color: #f9fafb;\">\n          <th style=\"padding: 12px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Status</th>\n          <th style=\"padding: 12px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Candidate</th>\n          <th style=\"padding: 12px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Type</th>\n          <th style=\"padding: 12px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Details</th>\n        </tr>\n      </thead>\n      <tbody>${alertRows}</tbody>\n    </table>\n\n    <div style=\"text-align: center; margin-top: 24px;\">\n      <a href=\"https://annmar.nuworld.cloud/dashboard/candidates\" style=\"display: inline-block; background-color: #0f3460; color: white; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600;\">View Dashboard</a>\n    </div>\n\n    <div style=\"margin-top: 32px; padding-top: 20px; border-top: 1px solid #e5e7eb;\">\n      <p style=\"font-size: 13px; color: #6b7280; margin: 0;\">Automated daily monitor from AnnMar Consulting. Do not reply to this email.</p>\n    </div>\n  </div>\n</div>`;\n\nreturn [{\n  json: {\n    subject: `${subjectPrefix}AnnMar Daily Monitor: ${alerts.length} alert(s) - ${reportDate}`,\n    html,\n    alertCount: alerts.length,\n    criticalCount,\n    warningCount\n  }\n}];"
+      },
+      "id": "build-alert-email",
+      "name": "Build Alert Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2100, 480]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "send-alert",
+      "name": "Send Alert Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2500, 480],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "certification_monitor_alert"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "system"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ JSON.stringify({ alertCount: $json.alertCount, criticalCount: $json.criticalCount, warningCount: $json.warningCount }) }}"
+            }
+          ]
+        }
+      },
+      "id": "log-audit",
+      "name": "Log to Activity",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2900, 480],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR CERTIFICATION & OWNERSHIP MONITOR\n============================================\n\nAdapted from: medhub credential-expiry-monitor\n\nRUNS: Daily at 8:00 AM\n\nMONITORS:\n- GCP certification renewal (2yr cycle)\n- 12-month candidate ownership expiry\n- 90-day placement guarantee end dates\n- 30-day & 90-day placement check-ins\n\nSEVERITY LEVELS:\n- CRITICAL: ownership expired or <=30d,\n  90-day check-in due, guarantee ending\n- WARNING: ownership 31-60d, GCP renewal,\n  30-day check-in due\n- INFO: ownership 61-90d\n\nCREDENTIALS:\n- Supabase (service_role key)\n- Gmail (OAuth2)\n\nTABLES:\n- annmar_recr_candidate_profiles (read)\n- annmar_recr_placements (read)\n- annmar_recr_activity_log (write)\n\nSENT TO: admin@annmarconsulting.com",
+        "height": 640,
+        "width": 480,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [280, -120],
+      "id": "sticky-overview",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Daily 8am Check": {
+      "main": [
+        [
+          {
+            "node": "Query Active Candidates",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Active Placements",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Active Candidates": {
+      "main": [
+        [
+          {
+            "node": "Analyze Certifications & Ownership",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Active Placements": {
+      "main": [
+        [
+          {
+            "node": "Analyze Certifications & Ownership",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Certifications & Ownership": {
+      "main": [
+        [
+          {
+            "node": "Has Alerts?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Alerts?": {
+      "main": [
+        [
+          {
+            "node": "Build Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Log to Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "annmar-cert-monitor-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  },
+  "id": "annmar-certification-monitor-001",
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Monitoring",
+      "id": "annmar-tag-monitor"
+    }
+  ]
+}

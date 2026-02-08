@@ -1,0 +1,341 @@
+{
+  "name": "AnnMar Weekly Compliance & Pipeline Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "cr-schedule-trigger",
+      "name": "Monday 7am Weekly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 672]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_applications",
+        "returnAll": true
+      },
+      "id": "cr-query-applications",
+      "name": "Query All Applications",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 352],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_candidate_profiles",
+        "returnAll": true
+      },
+      "id": "cr-query-candidates",
+      "name": "Query All Candidates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 512],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_job_openings",
+        "returnAll": true
+      },
+      "id": "cr-query-jobs",
+      "name": "Query All Jobs",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_placements",
+        "returnAll": true
+      },
+      "id": "cr-query-placements",
+      "name": "Query All Placements",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 832],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_employers",
+        "returnAll": true
+      },
+      "id": "cr-query-employers",
+      "name": "Query All Employers",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 992],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const applications = $('Query All Applications').all().map(i => i.json);\nconst candidates = $('Query All Candidates').all().map(i => i.json);\nconst jobs = $('Query All Jobs').all().map(i => i.json);\nconst placements = $('Query All Placements').all().map(i => i.json);\nconst employers = $('Query All Employers').all().map(i => i.json);\n\n// ─── Date Helpers ───────────────────────────────────────\nconst now = new Date();\nconst sevenDaysAgo = new Date(now);\nsevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);\nconst thirtyDaysAgo = new Date(now);\nthirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);\n\nconst weekOfDate = new Date(now);\nweekOfDate.setDate(weekOfDate.getDate() - weekOfDate.getDay() + 1);\nconst weekOfStr = weekOfDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });\nconst reportDate = now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nfunction formatCurrency(amount) {\n  return '$' + Math.round(amount).toLocaleString('en-US');\n}\n\nfunction formatStatusLabel(status) {\n  return status.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');\n}\n\n// ─── 1. Pipeline by Status ──────────────────────────────\nconst statuses = [\n  'applied', 'screening', 'shortlisted', 'submitted_to_employer',\n  'employer_reviewing', 'interview_scheduled', 'offer_extended',\n  'placed', 'rejected', 'withdrawn'\n];\n\nconst statusCounts = {};\nfor (const s of statuses) { statusCounts[s] = 0; }\nfor (const app of applications) {\n  if (statusCounts.hasOwnProperty(app.status)) statusCounts[app.status]++;\n}\nconst totalApplications = applications.length;\n\n// ─── 2. Stage Conversion Funnel ─────────────────────────\nconst funnelStages = ['applied', 'screening', 'shortlisted', 'submitted_to_employer', 'placed'];\nconst funnelCounts = {};\nfor (const stage of funnelStages) {\n  // Count apps that reached at least this stage\n  const stageIdx = statuses.indexOf(stage);\n  funnelCounts[stage] = applications.filter(app => {\n    const appIdx = statuses.indexOf(app.status);\n    // For terminal statuses (rejected/withdrawn), check if they got past this stage\n    if (app.status === 'rejected' || app.status === 'withdrawn') {\n      // We can't know exactly, so count current stage apps + all beyond\n      return false;\n    }\n    return appIdx >= stageIdx;\n  }).length;\n}\n// Add back placed count explicitly\nfunnelCounts['placed'] = statusCounts['placed'];\n\nconst funnelRates = {};\nfor (let i = 1; i < funnelStages.length; i++) {\n  const prev = funnelStages[i - 1];\n  const curr = funnelStages[i];\n  funnelRates[curr] = funnelCounts[prev] > 0\n    ? ((funnelCounts[curr] / funnelCounts[prev]) * 100).toFixed(1)\n    : '0.0';\n}\n\n// ─── 3. Pipeline Health Score ───────────────────────────\nconst activePipeline = applications.filter(app =>\n  !['placed', 'rejected', 'withdrawn'].includes(app.status)\n);\nconst staleApps = activePipeline.filter(app => {\n  const updated = new Date(app.updated_at || app.applied_at);\n  return updated < thirtyDaysAgo;\n});\nconst stalePercentage = activePipeline.length > 0\n  ? (staleApps.length / activePipeline.length) * 100 : 0;\n\nconst newAppsThisWeek = applications.filter(app => {\n  const applied = new Date(app.applied_at || app.created_at);\n  return applied >= sevenDaysAgo;\n});\nconst appsLastWeek = applications.filter(app => {\n  const applied = new Date(app.applied_at || app.created_at);\n  const twoWeeksAgo = new Date(sevenDaysAgo);\n  twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 7);\n  return applied >= twoWeeksAgo && applied < sevenDaysAgo;\n});\nconst velocityScore = appsLastWeek.length > 0\n  ? Math.min(100, (newAppsThisWeek.length / appsLastWeek.length) * 50)\n  : (newAppsThisWeek.length > 0 ? 50 : 0);\n\nconst conversionRate = totalApplications > 0\n  ? ((statusCounts['placed'] / totalApplications) * 100) : 0;\nconst conversionScore = Math.min(100, conversionRate * 10);\n\nconst staleScore = Math.max(0, 100 - stalePercentage * 2);\n\nconst healthScore = Math.round(\n  (velocityScore * 0.3) + (staleScore * 0.4) + (conversionScore * 0.3)\n);\nconst healthGrade = healthScore >= 80 ? 'Excellent'\n  : healthScore >= 60 ? 'Good'\n  : healthScore >= 40 ? 'Needs Attention'\n  : 'Critical';\nconst healthColor = healthScore >= 80 ? '#16a34a'\n  : healthScore >= 60 ? '#2563eb'\n  : healthScore >= 40 ? '#d97706'\n  : '#dc2626';\n\n// ─── 4. Revenue Summary ─────────────────────────────────\nlet totalFeeRevenue = 0;\nlet weeklyFeeRevenue = 0;\nlet enterpriseRevenue = 0;\nlet standardRevenue = 0;\nlet enterpriseCount = 0;\nlet standardCount = 0;\n\nfor (const p of placements) {\n  const salary = parseFloat(p.first_year_base_salary) || 0;\n  const feePct = parseFloat(p.fee_percentage) || 20;\n  const fee = parseFloat(p.fee_amount) || (salary * feePct / 100);\n  totalFeeRevenue += fee;\n\n  if (feePct <= 18) {\n    enterpriseRevenue += fee;\n    enterpriseCount++;\n  } else {\n    standardRevenue += fee;\n    standardCount++;\n  }\n\n  const startDate = new Date(p.start_date || p.created_at);\n  if (startDate >= sevenDaysAgo) {\n    weeklyFeeRevenue += fee;\n  }\n}\n\n// Previous week revenue for delta\nlet prevWeekRevenue = 0;\nfor (const p of placements) {\n  const startDate = new Date(p.start_date || p.created_at);\n  const twoWeeksAgo = new Date(sevenDaysAgo);\n  twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 7);\n  if (startDate >= twoWeeksAgo && startDate < sevenDaysAgo) {\n    const salary = parseFloat(p.first_year_base_salary) || 0;\n    const feePct = parseFloat(p.fee_percentage) || 20;\n    prevWeekRevenue += parseFloat(p.fee_amount) || (salary * feePct / 100);\n  }\n}\nconst revenueDelta = weeklyFeeRevenue - prevWeekRevenue;\nconst revenueDeltaSign = revenueDelta >= 0 ? '+' : '';\nconst revenueDeltaColor = revenueDelta >= 0 ? '#16a34a' : '#dc2626';\n\n// ─── 5. Candidate Pool Health ───────────────────────────\nconst availableCandidates = candidates.filter(c =>\n  !c.interview_stage || c.interview_stage === 'available' || c.interview_stage === 'new'\n);\nconst candidatesWithScore = candidates.filter(c => c.competency_score != null && c.competency_score > 0);\nconst avgCompetencyScore = candidatesWithScore.length > 0\n  ? (candidatesWithScore.reduce((sum, c) => sum + (parseFloat(c.competency_score) || 0), 0) / candidatesWithScore.length).toFixed(1)\n  : 'N/A';\n\nconst gcpCertifiedCount = candidates.filter(c => c.gcp_certified === true).length;\nconst gcpRate = candidates.length > 0\n  ? ((gcpCertifiedCount / candidates.length) * 100).toFixed(1) : '0.0';\n\n// Top therapeutic areas\nconst taMap = {};\nfor (const c of candidates) {\n  const areas = c.therapeutic_areas || [];\n  for (const area of areas) {\n    taMap[area] = (taMap[area] || 0) + 1;\n  }\n}\nconst topTherapeuticAreas = Object.entries(taMap)\n  .sort((a, b) => b[1] - a[1])\n  .slice(0, 5);\n\n// ─── 6. Employer Engagement ─────────────────────────────\nconst employersByStatus = { prospect: 0, active: 0, inactive: 0, churned: 0 };\nfor (const e of employers) {\n  if (employersByStatus.hasOwnProperty(e.status)) employersByStatus[e.status]++;\n}\n\n// Stale prospects: prospects with no recent activity (updated_at > 30 days ago)\nconst staleProspects = employers.filter(e => {\n  if (e.status !== 'prospect') return false;\n  const updated = new Date(e.updated_at || e.created_at);\n  return updated < thirtyDaysAgo;\n});\n\n// ─── 7. Top Action Items ────────────────────────────────\nconst actionItems = [];\n\n// Stale applications (active pipeline, no update in 14+ days)\nconst fourteenDaysAgo = new Date(now);\nfourteenDaysAgo.setDate(fourteenDaysAgo.getDate() - 14);\nconst staleActiveApps = activePipeline.filter(app => {\n  const updated = new Date(app.updated_at || app.applied_at);\n  return updated < fourteenDaysAgo;\n});\nif (staleActiveApps.length > 0) {\n  actionItems.push({\n    priority: 'high',\n    label: staleActiveApps.length + ' stale application' + (staleActiveApps.length !== 1 ? 's' : '') + ' (no update in 14+ days)',\n    detail: 'Review and advance or close these applications to keep the pipeline healthy.'\n  });\n}\n\n// Overdue check-ins\nconst overdueCheckins = placements.filter(p => {\n  if (p.status === 'terminated' || p.status === 'completed') return false;\n  const checkIn30 = p.check_in_30_day;\n  const checkIn90 = p.check_in_90_day;\n  const startDate = p.start_date ? new Date(p.start_date) : null;\n  if (!startDate) return false;\n  const daysSinceStart = Math.ceil((now - startDate) / (1000 * 60 * 60 * 24));\n  if (daysSinceStart >= 30 && !checkIn30) return true;\n  if (daysSinceStart >= 90 && !checkIn90) return true;\n  return false;\n});\nif (overdueCheckins.length > 0) {\n  actionItems.push({\n    priority: 'high',\n    label: overdueCheckins.length + ' overdue check-in' + (overdueCheckins.length !== 1 ? 's' : ''),\n    detail: 'Placements past their 30-day or 90-day mark without a recorded check-in.'\n  });\n}\n\n// Expiring guarantees (within 14 days)\nconst fourteenDaysFromNow = new Date(now);\nfourteenDaysFromNow.setDate(fourteenDaysFromNow.getDate() + 14);\nconst expiringGuarantees = placements.filter(p => {\n  if (!p.guarantee_end_date) return false;\n  const end = new Date(p.guarantee_end_date);\n  return end >= now && end <= fourteenDaysFromNow;\n});\nif (expiringGuarantees.length > 0) {\n  actionItems.push({\n    priority: 'medium',\n    label: expiringGuarantees.length + ' guarantee' + (expiringGuarantees.length !== 1 ? 's' : '') + ' expiring within 14 days',\n    detail: 'Conduct check-ins and confirm placement stability before guarantee period ends.'\n  });\n}\n\n// Stale prospects\nif (staleProspects.length > 0) {\n  actionItems.push({\n    priority: 'medium',\n    label: staleProspects.length + ' stale prospect' + (staleProspects.length !== 1 ? 's' : '') + ' (no activity 30+ days)',\n    detail: 'Follow up or move to inactive to keep the employer pipeline accurate.'\n  });\n}\n\n// Open jobs with no recent applications\nconst openJobs = jobs.filter(j => j.status === 'open');\nconst jobsNoRecentApps = openJobs.filter(job => {\n  const jobApps = applications.filter(a => a.job_id === job.id);\n  const recentJobApps = jobApps.filter(a => {\n    const applied = new Date(a.applied_at || a.created_at);\n    return applied >= fourteenDaysAgo;\n  });\n  return recentJobApps.length === 0;\n});\nif (jobsNoRecentApps.length > 0) {\n  actionItems.push({\n    priority: 'low',\n    label: jobsNoRecentApps.length + ' open job' + (jobsNoRecentApps.length !== 1 ? 's' : '') + ' with no applications in 14 days',\n    detail: 'Consider re-sourcing candidates or reviewing job requirements.'\n  });\n}\n\nreturn {\n  json: {\n    weekOfStr,\n    reportDate,\n    healthScore,\n    healthGrade,\n    healthColor,\n    velocityScore: Math.round(velocityScore),\n    staleScore: Math.round(staleScore),\n    conversionScore: Math.round(conversionScore),\n    stalePercentage: stalePercentage.toFixed(1),\n    statusCounts,\n    totalApplications,\n    activePipelineCount: activePipeline.length,\n    newAppsThisWeek: newAppsThisWeek.length,\n    funnelCounts,\n    funnelRates,\n    totalFeeRevenue,\n    weeklyFeeRevenue,\n    revenueDelta,\n    revenueDeltaSign,\n    revenueDeltaColor,\n    enterpriseRevenue,\n    standardRevenue,\n    enterpriseCount,\n    standardCount,\n    totalCandidates: candidates.length,\n    availableCandidates: availableCandidates.length,\n    avgCompetencyScore,\n    gcpCertifiedCount,\n    gcpRate,\n    topTherapeuticAreas,\n    employersByStatus,\n    staleProspectsCount: staleProspects.length,\n    totalEmployers: employers.length,\n    openJobsCount: openJobs.length,\n    totalPlacements: placements.length,\n    conversionRate: conversionRate.toFixed(1),\n    actionItems,\n    staleAppsCount: staleActiveApps.length,\n    overdueCheckinsCount: overdueCheckins.length,\n    expiringGuaranteesCount: expiringGuarantees.length\n  }\n};"
+      },
+      "id": "cr-calculate-metrics",
+      "name": "Calculate Pipeline Metrics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [928, 672]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\n\nfunction formatCurrency(amount) {\n  return '$' + Math.round(amount).toLocaleString('en-US');\n}\n\nfunction formatStatusLabel(status) {\n  return status.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');\n}\n\nconst statusColors = {\n  applied: '#3b82f6',\n  screening: '#8b5cf6',\n  shortlisted: '#6366f1',\n  submitted_to_employer: '#0ea5e9',\n  employer_reviewing: '#06b6d4',\n  interview_scheduled: '#f59e0b',\n  offer_extended: '#10b981',\n  placed: '#22c55e',\n  rejected: '#ef4444',\n  withdrawn: '#94a3b8'\n};\n\nconst statuses = [\n  'applied', 'screening', 'shortlisted', 'submitted_to_employer',\n  'employer_reviewing', 'interview_scheduled', 'offer_extended',\n  'placed', 'rejected', 'withdrawn'\n];\n\n// ─── Pipeline By Status Table ───────────────────────────\nlet pipelineRows = '';\nfor (const s of statuses) {\n  const count = d.statusCounts[s] || 0;\n  const color = statusColors[s];\n  const pct = d.totalApplications > 0 ? ((count / d.totalApplications) * 100).toFixed(1) : '0.0';\n  pipelineRows += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n    + '<td style=\"padding: 10px 16px;\">'\n    + '<span style=\"display: inline-block; width: 10px; height: 10px; border-radius: 50%; background-color: ' + color + '; margin-right: 8px; vertical-align: middle;\"></span>'\n    + formatStatusLabel(s)\n    + '</td>'\n    + '<td style=\"padding: 10px 16px; text-align: center; font-weight: 600;\">' + count + '</td>'\n    + '<td style=\"padding: 10px 16px; text-align: right; color: #64748b;\">' + pct + '%</td>'\n    + '</tr>';\n}\n\n// ─── Stage Conversion Funnel ────────────────────────────\nconst funnelStages = [\n  { key: 'applied', label: 'Applied' },\n  { key: 'screening', label: 'Screening' },\n  { key: 'shortlisted', label: 'Shortlisted' },\n  { key: 'submitted_to_employer', label: 'Submitted' },\n  { key: 'placed', label: 'Placed' }\n];\n\nlet funnelRows = '';\nfor (let i = 0; i < funnelStages.length; i++) {\n  const stage = funnelStages[i];\n  const count = d.funnelCounts[stage.key] || 0;\n  const rate = i === 0 ? '100.0' : (d.funnelRates[stage.key] || '0.0');\n  const barWidth = d.funnelCounts['applied'] > 0\n    ? Math.max(5, Math.round((count / d.funnelCounts['applied']) * 100))\n    : 5;\n  const barColor = i === funnelStages.length - 1 ? '#16a34a' : '#0f3460';\n  const barOpacity = 1 - (i * 0.15);\n\n  funnelRows += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n    + '<td style=\"padding: 10px 16px; font-weight: 500;\">' + stage.label + '</td>'\n    + '<td style=\"padding: 10px 16px; text-align: center; font-weight: 600;\">' + count + '</td>'\n    + '<td style=\"padding: 10px 16px; text-align: center; color: ' + (parseFloat(rate) >= 50 ? '#16a34a' : parseFloat(rate) >= 25 ? '#d97706' : '#dc2626') + '; font-weight: 600;\">'\n    + (i === 0 ? '\\u2014' : rate + '%') + '</td>'\n    + '<td style=\"padding: 10px 16px;\">'\n    + '<div style=\"background-color: #e2e8f0; border-radius: 4px; height: 12px; width: 100%;\">'\n    + '<div style=\"background-color: ' + barColor + '; opacity: ' + barOpacity + '; border-radius: 4px; height: 12px; width: ' + barWidth + '%;\"></div>'\n    + '</div></td>'\n    + '</tr>';\n}\n\n// ─── Top Therapeutic Areas ──────────────────────────────\nlet taRows = '';\nif (d.topTherapeuticAreas && d.topTherapeuticAreas.length > 0) {\n  for (const [area, count] of d.topTherapeuticAreas) {\n    taRows += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n      + '<td style=\"padding: 8px 16px;\">' + area + '</td>'\n      + '<td style=\"padding: 8px 16px; text-align: right; font-weight: 600;\">' + count + ' candidates</td>'\n      + '</tr>';\n  }\n} else {\n  taRows = '<tr><td colspan=\"2\" style=\"padding: 12px 16px; text-align: center; color: #94a3b8; font-style: italic;\">No therapeutic area data available</td></tr>';\n}\n\n// ─── Action Items ───────────────────────────────────────\nconst priorityColors = {\n  high: { bg: '#fef2f2', border: '#dc2626', text: '#991b1b', badge: '#dc2626' },\n  medium: { bg: '#fffbeb', border: '#d97706', text: '#92400e', badge: '#d97706' },\n  low: { bg: '#eff6ff', border: '#2563eb', text: '#1e40af', badge: '#2563eb' }\n};\n\nlet actionItemsHTML = '';\nif (d.actionItems && d.actionItems.length > 0) {\n  for (const item of d.actionItems) {\n    const colors = priorityColors[item.priority] || priorityColors.low;\n    actionItemsHTML += '<div style=\"background-color: ' + colors.bg + '; border-left: 4px solid ' + colors.border + '; padding: 12px 16px; margin-bottom: 8px; border-radius: 0 6px 6px 0;\">'\n      + '<div style=\"display: flex; align-items: center; gap: 8px; margin-bottom: 4px;\">'\n      + '<span style=\"display: inline-block; background-color: ' + colors.badge + '; color: #ffffff; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 10px; text-transform: uppercase; letter-spacing: 0.5px;\">' + item.priority + '</span>'\n      + '<span style=\"font-weight: 600; color: ' + colors.text + '; font-size: 14px;\">' + item.label + '</span>'\n      + '</div>'\n      + '<p style=\"margin: 0; font-size: 13px; color: ' + colors.text + '; opacity: 0.8;\">' + item.detail + '</p>'\n      + '</div>';\n  }\n} else {\n  actionItemsHTML = '<div style=\"background-color: #f0fdf4; border-left: 4px solid #16a34a; padding: 12px 16px; border-radius: 0 6px 6px 0;\">'\n    + '<p style=\"margin: 0; font-size: 14px; color: #166534; font-weight: 600;\">No action items this week. Pipeline is healthy.</p>'\n    + '</div>';\n}\n\n// ─── Health Score Gauge ─────────────────────────────────\nconst healthScoreHTML = '<div style=\"text-align: center; margin-bottom: 24px;\">'\n  + '<div style=\"display: inline-block; width: 120px; height: 120px; border-radius: 50%; border: 8px solid ' + d.healthColor + '; position: relative;\">'\n  + '<div style=\"position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center;\">'\n  + '<p style=\"margin: 0; font-size: 32px; font-weight: 800; color: ' + d.healthColor + ';\">' + d.healthScore + '</p>'\n  + '<p style=\"margin: 0; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">/ 100</p>'\n  + '</div>'\n  + '</div>'\n  + '<p style=\"margin: 8px 0 0 0; font-size: 16px; font-weight: 600; color: ' + d.healthColor + ';\">' + d.healthGrade + '</p>'\n  + '<div style=\"margin-top: 12px; display: flex; justify-content: center; gap: 24px;\">'\n  + '<div style=\"text-align: center;\"><p style=\"margin: 0; font-size: 11px; color: #94a3b8; text-transform: uppercase;\">Velocity</p><p style=\"margin: 2px 0 0 0; font-size: 16px; font-weight: 700; color: #1e293b;\">' + d.velocityScore + '</p></div>'\n  + '<div style=\"text-align: center;\"><p style=\"margin: 0; font-size: 11px; color: #94a3b8; text-transform: uppercase;\">Freshness</p><p style=\"margin: 2px 0 0 0; font-size: 16px; font-weight: 700; color: #1e293b;\">' + d.staleScore + '</p></div>'\n  + '<div style=\"text-align: center;\"><p style=\"margin: 0; font-size: 11px; color: #94a3b8; text-transform: uppercase;\">Conversion</p><p style=\"margin: 2px 0 0 0; font-size: 16px; font-weight: 700; color: #1e293b;\">' + d.conversionScore + '</p></div>'\n  + '</div>'\n  + '</div>';\n\n// ─── Full Email HTML ────────────────────────────────────\nconst emailHTML = '<div style=\"font-family: -apple-system, BlinkMacSystemFont, \\'Segoe UI\\', Roboto, \\'Helvetica Neue\\', Arial, sans-serif; max-width: 720px; margin: 0 auto; color: #1e293b; background-color: #ffffff;\">'\n\n  // ── Header ──\n  + '<div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 40px 32px; border-radius: 8px 8px 0 0; text-align: center;\">'\n  + '<h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 28px; font-weight: 700; letter-spacing: -0.5px;\">AnnMar Consulting</h1>'\n  + '<p style=\"color: #93c5fd; margin: 0 0 4px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px;\">Clinical Research Recruitment</p>'\n  + '<div style=\"margin-top: 20px; background-color: rgba(255,255,255,0.15); display: inline-block; padding: 8px 24px; border-radius: 20px;\">'\n  + '<p style=\"color: #ffffff; margin: 0; font-size: 16px; font-weight: 600;\">Weekly Compliance & Pipeline Report</p>'\n  + '<p style=\"color: #93c5fd; margin: 4px 0 0 0; font-size: 13px;\">Week of ' + d.weekOfStr + '</p>'\n  + '</div>'\n  + '</div>'\n\n  + '<div style=\"padding: 32px;\">'\n\n  // ── Section 1: Pipeline Health Score ──\n  + '<h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">1. Pipeline Health Score</h2>'\n  + healthScoreHTML\n\n  // ── Section 2: Pipeline by Status ──\n  + '<h2 style=\"color: #0f3460; margin: 32px 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">2. Pipeline by Status</h2>'\n  + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 24px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">'\n  + '<thead><tr style=\"background-color: #f8fafc;\">'\n  + '<th style=\"padding: 12px 16px; text-align: left; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Status</th>'\n  + '<th style=\"padding: 12px 16px; text-align: center; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Count</th>'\n  + '<th style=\"padding: 12px 16px; text-align: right; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">% of Total</th>'\n  + '</tr></thead>'\n  + '<tbody>' + pipelineRows\n  + '<tr style=\"background-color: #f8fafc; font-weight: 700;\">'\n  + '<td style=\"padding: 12px 16px;\">Total</td>'\n  + '<td style=\"padding: 12px 16px; text-align: center;\">' + d.totalApplications + '</td>'\n  + '<td style=\"padding: 12px 16px; text-align: right;\">100%</td>'\n  + '</tr></tbody></table>'\n\n  // ── Section 3: Stage Conversion Funnel ──\n  + '<h2 style=\"color: #0f3460; margin: 32px 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">3. Stage Conversion Funnel</h2>'\n  + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 24px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">'\n  + '<thead><tr style=\"background-color: #f8fafc;\">'\n  + '<th style=\"padding: 12px 16px; text-align: left; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Stage</th>'\n  + '<th style=\"padding: 12px 16px; text-align: center; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Count</th>'\n  + '<th style=\"padding: 12px 16px; text-align: center; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Conv. Rate</th>'\n  + '<th style=\"padding: 12px 16px; text-align: left; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Funnel</th>'\n  + '</tr></thead>'\n  + '<tbody>' + funnelRows + '</tbody></table>'\n\n  // ── Section 4: Revenue Summary ──\n  + '<h2 style=\"color: #0f3460; margin: 32px 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">4. Revenue Summary</h2>'\n  + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 16px;\">'\n  + '<tr>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #f0fdf4; border-radius: 8px; width: 33%;\">'\n  + '<p style=\"margin: 0; font-size: 13px; color: #166534; text-transform: uppercase; letter-spacing: 0.5px;\">Total Revenue</p>'\n  + '<p style=\"margin: 6px 0 0 0; font-size: 24px; font-weight: 700; color: #166534;\">' + formatCurrency(d.totalFeeRevenue) + '</p>'\n  + '</td>'\n  + '<td style=\"width: 8px;\"></td>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #eff6ff; border-radius: 8px; width: 33%;\">'\n  + '<p style=\"margin: 0; font-size: 13px; color: #1e40af; text-transform: uppercase; letter-spacing: 0.5px;\">This Week</p>'\n  + '<p style=\"margin: 6px 0 0 0; font-size: 24px; font-weight: 700; color: #1e40af;\">' + formatCurrency(d.weeklyFeeRevenue) + '</p>'\n  + '</td>'\n  + '<td style=\"width: 8px;\"></td>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #fefce8; border-radius: 8px; width: 33%;\">'\n  + '<p style=\"margin: 0; font-size: 13px; color: #854d0e; text-transform: uppercase; letter-spacing: 0.5px;\">Weekly Delta</p>'\n  + '<p style=\"margin: 6px 0 0 0; font-size: 24px; font-weight: 700; color: ' + d.revenueDeltaColor + ';\">' + d.revenueDeltaSign + formatCurrency(Math.abs(d.revenueDelta)) + '</p>'\n  + '</td>'\n  + '</tr></table>'\n\n  + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 24px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">'\n  + '<thead><tr style=\"background-color: #f8fafc;\">'\n  + '<th style=\"padding: 12px 16px; text-align: left; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Rate Type</th>'\n  + '<th style=\"padding: 12px 16px; text-align: center; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Fee %</th>'\n  + '<th style=\"padding: 12px 16px; text-align: center; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Placements</th>'\n  + '<th style=\"padding: 12px 16px; text-align: right; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Revenue</th>'\n  + '</tr></thead>'\n  + '<tbody>'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 16px;\">Standard Rate</td>'\n  + '<td style=\"padding: 10px 16px; text-align: center;\">20%</td>'\n  + '<td style=\"padding: 10px 16px; text-align: center; font-weight: 600;\">' + d.standardCount + '</td>'\n  + '<td style=\"padding: 10px 16px; text-align: right; font-weight: 600; color: #16a34a;\">' + formatCurrency(d.standardRevenue) + '</td>'\n  + '</tr>'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 16px;\">Enterprise Rate</td>'\n  + '<td style=\"padding: 10px 16px; text-align: center;\">18%</td>'\n  + '<td style=\"padding: 10px 16px; text-align: center; font-weight: 600;\">' + d.enterpriseCount + '</td>'\n  + '<td style=\"padding: 10px 16px; text-align: right; font-weight: 600; color: #16a34a;\">' + formatCurrency(d.enterpriseRevenue) + '</td>'\n  + '</tr>'\n  + '<tr style=\"background-color: #f8fafc; font-weight: 700;\">'\n  + '<td style=\"padding: 12px 16px;\">Total</td>'\n  + '<td style=\"padding: 12px 16px; text-align: center;\">\\u2014</td>'\n  + '<td style=\"padding: 12px 16px; text-align: center;\">' + (d.standardCount + d.enterpriseCount) + '</td>'\n  + '<td style=\"padding: 12px 16px; text-align: right; color: #16a34a;\">' + formatCurrency(d.totalFeeRevenue) + '</td>'\n  + '</tr></tbody></table>'\n\n  // ── Section 5: Candidate Pool Health ──\n  + '<h2 style=\"color: #0f3460; margin: 32px 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">5. Candidate Pool Health</h2>'\n  + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 16px;\">'\n  + '<tr>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #eff6ff; border-radius: 8px; width: 25%;\">'\n  + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #0f3460;\">' + d.totalCandidates + '</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Total Pool</p>'\n  + '</td>'\n  + '<td style=\"width: 8px;\"></td>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #f0fdf4; border-radius: 8px; width: 25%;\">'\n  + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #166534;\">' + d.availableCandidates + '</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Available</p>'\n  + '</td>'\n  + '<td style=\"width: 8px;\"></td>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #fefce8; border-radius: 8px; width: 25%;\">'\n  + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #854d0e;\">' + d.avgCompetencyScore + '</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Avg Score</p>'\n  + '</td>'\n  + '<td style=\"width: 8px;\"></td>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #f5f3ff; border-radius: 8px; width: 25%;\">'\n  + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #6d28d9;\">' + d.gcpRate + '%</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">GCP Certified</p>'\n  + '</td>'\n  + '</tr></table>'\n\n  + '<h3 style=\"color: #334155; margin: 16px 0 8px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px;\">Top Therapeutic Areas</h3>'\n  + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 24px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">'\n  + '<tbody>' + taRows + '</tbody></table>'\n\n  // ── Section 6: Employer Engagement ──\n  + '<h2 style=\"color: #0f3460; margin: 32px 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">6. Employer Engagement</h2>'\n  + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 16px;\">'\n  + '<tr>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #f0fdf4; border-radius: 8px; width: 25%;\">'\n  + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #166534;\">' + (d.employersByStatus.active || 0) + '</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Active</p>'\n  + '</td>'\n  + '<td style=\"width: 8px;\"></td>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #eff6ff; border-radius: 8px; width: 25%;\">'\n  + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #1e40af;\">' + (d.employersByStatus.prospect || 0) + '</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Prospect</p>'\n  + '</td>'\n  + '<td style=\"width: 8px;\"></td>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #fefce8; border-radius: 8px; width: 25%;\">'\n  + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #854d0e;\">' + (d.employersByStatus.inactive || 0) + '</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Inactive</p>'\n  + '</td>'\n  + '<td style=\"width: 8px;\"></td>'\n  + '<td style=\"padding: 16px; text-align: center; background-color: #fef2f2; border-radius: 8px; width: 25%;\">'\n  + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #991b1b;\">' + (d.employersByStatus.churned || 0) + '</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Churned</p>'\n  + '</td>'\n  + '</tr></table>'\n\n  + (d.staleProspectsCount > 0\n    ? '<div style=\"background-color: #fffbeb; border-left: 4px solid #d97706; padding: 12px 16px; margin-bottom: 24px; border-radius: 0 6px 6px 0;\">'\n      + '<p style=\"margin: 0; font-size: 14px; color: #92400e;\"><strong>' + d.staleProspectsCount + ' stale prospect' + (d.staleProspectsCount !== 1 ? 's' : '') + '</strong> with no activity in 30+ days. Consider follow-up or status change.</p>'\n      + '</div>'\n    : '')\n\n  // ── Section 7: Top Action Items ──\n  + '<h2 style=\"color: #0f3460; margin: 32px 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">7. Action Items</h2>'\n  + actionItemsHTML\n\n  // ── Dashboard Link ──\n  + '<div style=\"margin-top: 32px; text-align: center;\">'\n  + '<a href=\"https://annmar.nuworld.cloud/dashboard\" style=\"display: inline-block; background-color: #0f3460; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">Open Dashboard</a>'\n  + '</div>'\n\n  // ── Footer ──\n  + '<div style=\"margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0;\">'\n  + '<p style=\"font-size: 14px; line-height: 1.6; color: #64748b; margin: 0;\">This compliance and pipeline report is generated automatically every Monday at 7:00 AM. Data reflects all records in the AnnMar recruitment platform as of ' + d.reportDate + '.</p>'\n  + '<p style=\"font-size: 14px; line-height: 1.6; margin: 12px 0 0 0;\"><strong>The AnnMar Consulting Team</strong></p>'\n  + '<p style=\"font-size: 13px; color: #94a3b8; margin: 4px 0 0 0;\">Clinical Research Recruitment Specialists</p>'\n  + '</div>'\n\n  + '</div>'\n\n  + '<div style=\"background-color: #f8fafc; padding: 20px 32px; border-radius: 0 0 8px 8px; border-top: 1px solid #e2e8f0; text-align: center;\">'\n  + '<p style=\"margin: 0; font-size: 12px; color: #94a3b8;\">AnnMar Consulting | Clinical Research Recruitment</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 12px; color: #94a3b8;\">This is an automated weekly compliance and pipeline report. Please do not reply directly to this email.</p>'\n  + '</div>'\n\n  + '</div>';\n\nreturn {\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: 'AnnMar Weekly Compliance & Pipeline Report \\u2014 Week of ' + d.weekOfStr,\n    html: emailHTML,\n    healthScore: d.healthScore,\n    healthGrade: d.healthGrade,\n    totalApplications: d.totalApplications,\n    activePipeline: d.activePipelineCount,\n    conversionRate: d.conversionRate,\n    totalRevenue: d.totalFeeRevenue,\n    weeklyRevenue: d.weeklyFeeRevenue,\n    totalCandidates: d.totalCandidates,\n    availableCandidates: d.availableCandidates,\n    gcpRate: d.gcpRate,\n    openJobs: d.openJobsCount,\n    actionItemCount: d.actionItems.length,\n    weekOf: d.weekOfStr\n  }\n};"
+      },
+      "id": "cr-generate-html",
+      "name": "Generate Report HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1312, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "cr-send-email",
+      "name": "Send Report Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1696, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "compliance_report_sent"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "system"
+            },
+            {
+              "fieldId": "metadata",
+              "fieldValue": "={{ JSON.stringify({ report_type: 'weekly_compliance_pipeline', week_of: $json.weekOf, health_score: $json.healthScore, health_grade: $json.healthGrade, total_applications: $json.totalApplications, active_pipeline: $json.activePipeline, conversion_rate: $json.conversionRate, total_revenue: $json.totalRevenue, weekly_revenue: $json.weeklyRevenue, total_candidates: $json.totalCandidates, available_candidates: $json.availableCandidates, gcp_rate: $json.gcpRate, open_jobs: $json.openJobs, action_items: $json.actionItemCount, generated_at: new Date().toISOString() }) }}"
+            }
+          ]
+        }
+      },
+      "id": "cr-log-activity",
+      "name": "Log Report Generation",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2080, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR WEEKLY COMPLIANCE & PIPELINE REPORT\n================================================\n\nPurpose: Generates and distributes a comprehensive\nweekly compliance and pipeline health report\nevery Monday at 7:00 AM.\n\nAdapted from MedHub \"compliance-gap-report\" for\nAnnMar clinical research recruitment platform.\n\nSETUP CHECKLIST:\n- Supabase credentials configured (service_role key)\n- Gmail OAuth2 credentials connected\n- Activate the Schedule Trigger\n\nREQUIRED CREDENTIALS:\n  Supabase: service_role key (NOT anon key)\n  Gmail: OAuth2 for sending report emails\n\nWORKFLOW: 10 Main Nodes\n1. Monday 7am Weekly (Schedule)\n2. Query All Applications (Supabase)\n3. Query All Candidates (Supabase)\n4. Query All Jobs (Supabase)\n5. Query All Placements (Supabase)\n6. Query All Employers (Supabase)\n7. Calculate Pipeline Metrics (Code)\n8. Generate Report HTML (Code)\n9. Send Report Email (Gmail)\n10. Log Report Generation (Supabase)\n\nDATA FLOW:\nSchedule -> 5 parallel queries -> Calculate -> Generate -> Send -> Log\n\nREPORT SECTIONS:\n1. Pipeline Health Score (0-100)\n2. Pipeline by Status (count + %)\n3. Stage Conversion Funnel\n4. Revenue Summary (enterprise vs standard)\n5. Candidate Pool Health (GCP rate, top TAs)\n6. Employer Engagement (status breakdown)\n7. Top Action Items (stale apps, check-ins, guarantees)\n\nBUSINESS RULES ENFORCED:\n- 20% standard fee / 18% enterprise rate\n- 90-day guarantee monitoring\n- 14-day stale application threshold\n- 30-day stale prospect threshold\n- 12-month candidate ownership tracking",
+        "height": 960,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-640, 0],
+      "id": "cr-sticky-overview"
+    }
+  ],
+  "connections": {
+    "Monday 7am Weekly": {
+      "main": [
+        [
+          {
+            "node": "Query All Applications",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Candidates",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Jobs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Placements",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Employers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Applications": {
+      "main": [
+        [
+          {
+            "node": "Calculate Pipeline Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Candidates": {
+      "main": [
+        [
+          {
+            "node": "Calculate Pipeline Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Jobs": {
+      "main": [
+        [
+          {
+            "node": "Calculate Pipeline Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Placements": {
+      "main": [
+        [
+          {
+            "node": "Calculate Pipeline Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Employers": {
+      "main": [
+        [
+          {
+            "node": "Calculate Pipeline Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Pipeline Metrics": {
+      "main": [
+        [
+          {
+            "node": "Generate Report HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Report HTML": {
+      "main": [
+        [
+          {
+            "node": "Send Report Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Report Email": {
+      "main": [
+        [
+          {
+            "node": "Log Report Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Compliance Report",
+      "id": "annmar-tag-011"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-07T00:00:00.000Z",
+  "versionId": "annmar-compliance-report-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  }
+}

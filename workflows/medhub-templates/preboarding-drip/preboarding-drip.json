@@ -1,0 +1,337 @@
+{
+  "name": "MedStaff - New Hire Preboarding Drip",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "preboarding-start",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Preboarding Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [400, 400],
+      "webhookId": "medstaff-preboarding"
+    },
+    {
+      "parameters": {
+        "tableId": "preboarding_records",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "employee_id",
+              "fieldValue": "={{ $json.body.employeeId }}"
+            },
+            {
+              "fieldId": "start_date",
+              "fieldValue": "={{ $json.body.startDate }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "pending_docs"
+            },
+            {
+              "fieldId": "offer_accepted_at",
+              "fieldValue": "={{ $now.toISO() }}"
+            },
+            {
+              "fieldId": "documents",
+              "fieldValue": "={{ JSON.stringify({ i9: 'not_sent', w4: 'not_sent', directDeposit: 'not_sent', emergencyContact: 'not_sent', backgroundCheck: 'not_sent' }) }}"
+            },
+            {
+              "fieldId": "communications",
+              "fieldValue": "={{ JSON.stringify({ welcomeEmailSent: false, docRequestSent: false, reminderSent: false }) }}"
+            }
+          ]
+        }
+      },
+      "id": "store-record",
+      "name": "Store Preboarding Record",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [800, 400],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RmvrLIfHLJpcxPw2",
+          "name": "mnwa Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Preboarding Webhook').first().json.body;\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #005A9C; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0;\">Welcome to MedStaff Connect!</h2>\n    <p style=\"color: #bfdbfe; margin: 8px 0 0 0; font-size: 14px;\">Your preboarding journey starts here</p>\n  </div>\n\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px; line-height: 1.6;\">Hi ${data.name},</p>\n\n    <p style=\"font-size: 15px; line-height: 1.6;\">We're thrilled to have you join our team as a <strong>${data.position}</strong> in <strong>${data.department}</strong>!</p>\n\n    <p style=\"font-size: 15px; line-height: 1.6;\"><strong>Your start date:</strong> ${data.startDate}</p>\n\n    <div style=\"background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 20px; margin: 24px 0; border-radius: 4px;\">\n      <h3 style=\"color: #1e40af; margin: 0 0 12px 0;\">Access Your Dashboard</h3>\n      <ol style=\"margin: 0; padding-left: 20px; line-height: 1.8;\">\n        <li>Go to <a href=\"https://medhub.nuworld.cloud/sign-in\" style=\"color: #3b82f6; font-weight: 600;\">medhub.nuworld.cloud/sign-in</a></li>\n        <li>Enter your email: <strong>${data.email}</strong></li>\n        <li>Click \"Send Magic Link\"</li>\n        <li>Check your inbox and click the sign-in link</li>\n      </ol>\n    </div>\n\n    <h3 style=\"margin-top: 24px;\">What Happens Next</h3>\n    <ol style=\"font-size: 15px; line-height: 1.8; padding-left: 20px;\">\n      <li><strong>Today:</strong> Sign in and explore your dashboard</li>\n      <li><strong>In 2 days:</strong> You'll receive a document checklist to complete</li>\n      <li><strong>Before Day 1:</strong> Complete all required paperwork</li>\n      <li><strong>Day 1:</strong> Arrive ready — we'll handle the rest!</li>\n    </ol>\n\n    <p style=\"font-size: 15px; line-height: 1.6; margin-top: 24px;\">If you have questions, reach out to your manager or HR team anytime.</p>\n\n    <p style=\"font-size: 15px; line-height: 1.6;\">Welcome aboard!<br><strong>The MedStaff Connect Team</strong></p>\n  </div>\n</div>`;\n\nreturn [{\n  json: {\n    email: data.email,\n    subject: `Welcome to the team, ${data.name}!`,\n    html,\n    employeeId: data.employeeId,\n    name: data.name\n  }\n}];"
+      },
+      "id": "build-welcome",
+      "name": "Build Welcome Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 400]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "send-welcome",
+      "name": "Send Welcome Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1600, 400],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tCYYx4PwABym10iz",
+          "name": "pm@cwc Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "days"
+      },
+      "id": "wait-2-days",
+      "name": "Wait 2 Days",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2000, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Preboarding Webhook').first().json.body;\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #005A9C; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0;\">Complete Your Paperwork</h2>\n    <p style=\"color: #bfdbfe; margin: 8px 0 0 0; font-size: 14px;\">Required documents for your start date</p>\n  </div>\n\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px; line-height: 1.6;\">Hi ${data.name},</p>\n\n    <p style=\"font-size: 15px; line-height: 1.6;\">To get you set up before your first day, we need a few documents completed. Please take a few minutes to fill out the following:</p>\n\n    <div style=\"margin: 24px 0;\">\n      <div style=\"padding: 16px; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 12px;\">\n        <div style=\"display: flex; align-items: center;\">\n          <span style=\"font-size: 20px; margin-right: 12px;\">📋</span>\n          <div>\n            <strong style=\"font-size: 15px;\">Form I-9 (Employment Eligibility)</strong>\n            <p style=\"margin: 4px 0 0 0; font-size: 13px; color: #6b7280;\">Required by federal law within 3 days of start</p>\n          </div>\n        </div>\n      </div>\n\n      <div style=\"padding: 16px; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 12px;\">\n        <div style=\"display: flex; align-items: center;\">\n          <span style=\"font-size: 20px; margin-right: 12px;\">📋</span>\n          <div>\n            <strong style=\"font-size: 15px;\">Form W-4 (Tax Withholding)</strong>\n            <p style=\"margin: 4px 0 0 0; font-size: 13px; color: #6b7280;\">Determines federal income tax withholding</p>\n          </div>\n        </div>\n      </div>\n\n      <div style=\"padding: 16px; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 12px;\">\n        <div style=\"display: flex; align-items: center;\">\n          <span style=\"font-size: 20px; margin-right: 12px;\">🏦</span>\n          <div>\n            <strong style=\"font-size: 15px;\">Direct Deposit Authorization</strong>\n            <p style=\"margin: 4px 0 0 0; font-size: 13px; color: #6b7280;\">Bank routing and account numbers for payroll</p>\n          </div>\n        </div>\n      </div>\n\n      <div style=\"padding: 16px; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 12px;\">\n        <div style=\"display: flex; align-items: center;\">\n          <span style=\"font-size: 20px; margin-right: 12px;\">🚨</span>\n          <div>\n            <strong style=\"font-size: 15px;\">Emergency Contact Information</strong>\n            <p style=\"margin: 4px 0 0 0; font-size: 13px; color: #6b7280;\">Name, phone, and relationship of emergency contact</p>\n          </div>\n        </div>\n      </div>\n    </div>\n\n    <div style=\"text-align: center; margin: 24px 0;\">\n      <a href=\"https://medhub.nuworld.cloud/dashboard\" style=\"display: inline-block; background-color: #005A9C; color: white; padding: 14px 32px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 15px;\">Complete Documents in Dashboard</a>\n    </div>\n\n    <div style=\"background-color: #fffbeb; border-left: 4px solid #d97706; padding: 16px; margin: 16px 0; border-radius: 4px;\">\n      <strong style=\"color: #92400e;\">Please complete these before ${data.startDate}</strong>\n    </div>\n\n    <p style=\"font-size: 14px; color: #6b7280; margin-top: 24px;\">Questions? Reply to this email or contact HR.</p>\n  </div>\n</div>`;\n\nreturn [{\n  json: {\n    email: data.email,\n    subject: `Action Required: Complete your onboarding documents, ${data.name}`,\n    html,\n    employeeId: data.employeeId\n  }\n}];"
+      },
+      "id": "build-doc-email",
+      "name": "Build Document Request Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2400, 400]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "send-doc-request",
+      "name": "Send Document Request",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2800, 400],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tCYYx4PwABym10iz",
+          "name": "pm@cwc Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 3,
+        "unit": "days"
+      },
+      "id": "wait-3-days",
+      "name": "Wait 3 Days",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [3200, 400]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "preboarding_records",
+        "returnAll": false,
+        "limit": 1,
+        "filterType": "string",
+        "filterString": "employee_id=eq.{{ $('Preboarding Webhook').first().json.body.employeeId }}"
+      },
+      "id": "check-docs",
+      "name": "Check Document Status",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [3600, 400],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RmvrLIfHLJpcxPw2",
+          "name": "mnwa Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const record = $input.first().json;\nconst data = $('Preboarding Webhook').first().json.body;\n\nlet docs = record.documents;\nif (typeof docs === 'string') docs = JSON.parse(docs);\n\nconst requiredDocs = ['i9', 'w4', 'directDeposit', 'emergencyContact'];\nconst incomplete = requiredDocs.filter(d => docs[d] !== 'verified' && docs[d] !== 'received');\nconst allComplete = incomplete.length === 0;\n\nif (allComplete) {\n  // Day 1 confirmation email\n  const html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #16a34a; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0;\">You're All Set!</h2>\n    <p style=\"color: #bbf7d0; margin: 8px 0 0 0; font-size: 14px;\">All documents received - see you on Day 1</p>\n  </div>\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px;\">Hi ${data.name},</p>\n    <p style=\"font-size: 15px; line-height: 1.6;\">Great news - all your preboarding documents have been received and verified. You're ready for Day 1!</p>\n    <h3>What to Expect on ${data.startDate}</h3>\n    <ul style=\"font-size: 15px; line-height: 1.8; padding-left: 20px;\">\n      <li>Arrive at <strong>8:30 AM</strong></li>\n      <li>Bring a valid photo ID (driver's license or passport)</li>\n      <li>Check in at the front desk and ask for HR</li>\n      <li>Wear business casual attire</li>\n      <li>Your equipment and badges will be ready</li>\n    </ul>\n    <p style=\"font-size: 15px; line-height: 1.6;\">We can't wait to have you on the team!</p>\n    <p style=\"font-size: 15px;\">Best,<br><strong>The MedStaff Connect Team</strong></p>\n  </div>\n</div>`;\n\n  return [{\n    json: {\n      email: data.email,\n      subject: `All set for Day 1, ${data.name}!`,\n      html,\n      status: 'complete',\n      employeeId: data.employeeId\n    }\n  }];\n} else {\n  // Reminder email with outstanding docs\n  const docNames = {\n    i9: 'Form I-9 (Employment Eligibility)',\n    w4: 'Form W-4 (Tax Withholding)',\n    directDeposit: 'Direct Deposit Authorization',\n    emergencyContact: 'Emergency Contact Information'\n  };\n\n  const outstandingList = incomplete.map(d =>\n    `<li style=\"margin-bottom: 8px; padding: 8px; background: #fef2f2; border-radius: 4px;\"><strong>${docNames[d]}</strong></li>`\n  ).join('');\n\n  const html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #d97706; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0;\">Friendly Reminder</h2>\n    <p style=\"color: #fef3c7; margin: 8px 0 0 0; font-size: 14px;\">${incomplete.length} document(s) still needed</p>\n  </div>\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px;\">Hi ${data.name},</p>\n    <p style=\"font-size: 15px; line-height: 1.6;\">Just a quick reminder — we're still waiting on a few documents before your start date (<strong>${data.startDate}</strong>):</p>\n    <ul style=\"font-size: 15px; list-style: none; padding: 0;\">${outstandingList}</ul>\n    <div style=\"text-align: center; margin: 24px 0;\">\n      <a href=\"https://medhub.nuworld.cloud/dashboard\" style=\"display: inline-block; background-color: #d97706; color: white; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600;\">Complete Now</a>\n    </div>\n    <p style=\"font-size: 14px; color: #6b7280;\">Need help? Reply to this email and our HR team will assist you.</p>\n  </div>\n</div>`;\n\n  return [{\n    json: {\n      email: data.email,\n      subject: `Reminder: ${incomplete.length} document(s) needed before ${data.startDate}`,\n      html,\n      status: 'incomplete',\n      employeeId: data.employeeId,\n      outstanding: incomplete\n    }\n  }];\n}"
+      },
+      "id": "check-and-build",
+      "name": "Check Completion & Build Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4000, 400]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "send-followup",
+      "name": "Send Follow-up Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [4400, 400],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tCYYx4PwABym10iz",
+          "name": "pm@cwc Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## NEW HIRE PREBOARDING DRIP\n============================\n\nTRIGGER: POST /webhook/preboarding-start\n\nPURPOSE:\nMulti-step email sequence for new hires:\n\nDay 0: Welcome + portal access\nDay 2: Document collection request\nDay 5: Status check + reminder OR confirmation\n\nWEBHOOK PAYLOAD:\n{\n  employeeId, name, email,\n  position, department, startDate\n}\n\nCREDENTIALS:\n- Supabase (service_role)\n- Gmail (OAuth2)\n\nTABLES:\n- preboarding_records (read/write)\n\nNOTE: This workflow uses Wait nodes.\nExecution must be configured for\n'Wait' mode in n8n settings.",
+        "height": 560,
+        "width": 432,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, -100],
+      "id": "sticky-overview",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Preboarding Webhook": {
+      "main": [
+        [
+          {
+            "node": "Store Preboarding Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Preboarding Record": {
+      "main": [
+        [
+          {
+            "node": "Build Welcome Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Welcome Email": {
+      "main": [
+        [
+          {
+            "node": "Send Welcome Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Welcome Email": {
+      "main": [
+        [
+          {
+            "node": "Wait 2 Days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2 Days": {
+      "main": [
+        [
+          {
+            "node": "Build Document Request Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Document Request Email": {
+      "main": [
+        [
+          {
+            "node": "Send Document Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Document Request": {
+      "main": [
+        [
+          {
+            "node": "Wait 3 Days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 3 Days": {
+      "main": [
+        [
+          {
+            "node": "Check Document Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Document Status": {
+      "main": [
+        [
+          {
+            "node": "Check Completion & Build Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Completion & Build Email": {
+      "main": [
+        [
+          {
+            "node": "Send Follow-up Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "preboarding-drip-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "75f6d128398187580e8b935bb80ecb82a95e612882224cb540cd0dafb1967334"
+  },
+  "id": "preboarding-drip-001",
+  "tags": [
+    {
+      "name": "healthcare",
+      "id": "healthcare-tag"
+    },
+    {
+      "name": "onboarding",
+      "id": "onboarding-tag"
+    }
+  ]
+}

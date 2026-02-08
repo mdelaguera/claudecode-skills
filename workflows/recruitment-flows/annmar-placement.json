@@ -1,0 +1,703 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "annmar/placement",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000001",
+      "name": "New Placement",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [160, 672],
+      "webhookId": "annmar-placement"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body;\n\nconst requiredFields = [\n  'application_id', 'candidate_id', 'employer_id', 'job_id',\n  'start_date', 'first_year_base_salary',\n  'candidate_name', 'candidate_email',\n  'company_name', 'job_title'\n];\n\nconst missing = requiredFields.filter(f => !body[f]);\nif (missing.length > 0) {\n  throw new Error('Missing required fields: ' + missing.join(', '));\n}\n\nconst salary = parseFloat(body.first_year_base_salary);\nif (isNaN(salary) || salary <= 0) {\n  throw new Error('first_year_base_salary must be a positive number');\n}\n\nconst feePercentage = body.enterprise_rate_eligible ? 18 : 20;\n\nconst startDate = new Date(body.start_date);\nif (isNaN(startDate.getTime())) {\n  throw new Error('start_date must be a valid date (YYYY-MM-DD)');\n}\n\nconst guaranteeEnd = new Date(startDate);\nguaranteeEnd.setDate(guaranteeEnd.getDate() + 90);\n\nconst ownershipEnd = new Date(startDate);\nownershipEnd.setMonth(ownershipEnd.getMonth() + 12);\n\nconst paymentDue = new Date(startDate);\npaymentDue.setDate(paymentDue.getDate() + 30);\n\nconst thirtyDayCheckin = new Date(startDate);\nthirtyDayCheckin.setDate(thirtyDayCheckin.getDate() + 30);\n\nconst ninetyDayCheckin = new Date(startDate);\nninetyDayCheckin.setDate(ninetyDayCheckin.getDate() + 90);\n\nconst formatDate = (d) => d.toISOString().split('T')[0];\n\nreturn [\n  {\n    json: {\n      application_id: body.application_id,\n      candidate_id: body.candidate_id,\n      employer_id: body.employer_id,\n      job_id: body.job_id,\n      start_date: formatDate(startDate),\n      first_year_base_salary: salary,\n      fee_percentage: feePercentage,\n      guarantee_end_date: formatDate(guaranteeEnd),\n      ownership_end_date: formatDate(ownershipEnd),\n      invoice_date: formatDate(startDate),\n      payment_due_date: formatDate(paymentDue),\n      thirty_day_checkin_date: formatDate(thirtyDayCheckin),\n      ninety_day_checkin_date: formatDate(ninetyDayCheckin),\n      status: 'active',\n      candidate_name: body.candidate_name,\n      candidate_email: body.candidate_email,\n      company_name: body.company_name,\n      job_title: body.job_title,\n      employer_email: body.employer_email || '',\n      enterprise_rate_eligible: !!body.enterprise_rate_eligible\n    }\n  }\n];"
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000002",
+      "name": "Validate and Calculate Fees",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [544, 672]
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_placements",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "application_id",
+              "fieldValue": "={{ $json.application_id }}"
+            },
+            {
+              "fieldId": "candidate_id",
+              "fieldValue": "={{ $json.candidate_id }}"
+            },
+            {
+              "fieldId": "employer_id",
+              "fieldValue": "={{ $json.employer_id }}"
+            },
+            {
+              "fieldId": "job_id",
+              "fieldValue": "={{ $json.job_id }}"
+            },
+            {
+              "fieldId": "start_date",
+              "fieldValue": "={{ $json.start_date }}"
+            },
+            {
+              "fieldId": "first_year_base_salary",
+              "fieldValue": "={{ $json.first_year_base_salary }}"
+            },
+            {
+              "fieldId": "fee_percentage",
+              "fieldValue": "={{ $json.fee_percentage }}"
+            },
+            {
+              "fieldId": "guarantee_end_date",
+              "fieldValue": "={{ $json.guarantee_end_date }}"
+            },
+            {
+              "fieldId": "ownership_end_date",
+              "fieldValue": "={{ $json.ownership_end_date }}"
+            },
+            {
+              "fieldId": "invoice_date",
+              "fieldValue": "={{ $json.invoice_date }}"
+            },
+            {
+              "fieldId": "payment_due_date",
+              "fieldValue": "={{ $json.payment_due_date }}"
+            },
+            {
+              "fieldId": "thirty_day_checkin_date",
+              "fieldValue": "={{ $json.thirty_day_checkin_date }}"
+            },
+            {
+              "fieldId": "ninety_day_checkin_date",
+              "fieldValue": "={{ $json.ninety_day_checkin_date }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000003",
+      "name": "Insert Placement",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [928, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "annmar_recr_applications",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "id",
+              "fieldValue": "={{ $('Validate and Calculate Fees').first().json.application_id }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "placed"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000004",
+      "name": "Update Application to Placed",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1312, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "annmar_recr_candidate_profiles",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "id",
+              "fieldValue": "={{ $('Validate and Calculate Fees').first().json.candidate_id }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "placed"
+            },
+            {
+              "fieldId": "interview_stage",
+              "fieldValue": "hired"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000005",
+      "name": "Update Candidate to Placed",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1696, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_onboarding_task_templates",
+        "returnAll": true,
+        "filterType": "string",
+        "filters": "onboarding_type=eq.placement&is_active=eq.true"
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000006",
+      "name": "Query Onboarding Templates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2080, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const placementData = $('Validate and Calculate Fees').first().json;\nconst placementRecord = $('Insert Placement').first().json;\nconst templates = $input.all();\nconst results = [];\n\nconst startDate = new Date(placementData.start_date);\nconst placementId = placementRecord.id;\n\nfor (const template of templates) {\n  const t = template.json;\n  const dueDate = new Date(startDate);\n  dueDate.setDate(dueDate.getDate() + (t.due_in_days || 0));\n\n  results.push({\n    json: {\n      onboarding_type: 'placement',\n      reference_id: placementId,\n      task_name: t.task_name,\n      description: t.description || '',\n      assigned_to: t.assigned_to || 'ADMIN',\n      due_date: dueDate.toISOString().split('T')[0],\n      status: 'PENDING',\n      category: t.category || 'General',\n      priority: t.priority || 'MEDIUM'\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000007",
+      "name": "Generate Onboarding Tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2464, 672]
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_onboarding_tasks",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "onboarding_type",
+              "fieldValue": "={{ $json.onboarding_type }}"
+            },
+            {
+              "fieldId": "reference_id",
+              "fieldValue": "={{ $json.reference_id }}"
+            },
+            {
+              "fieldId": "task_name",
+              "fieldValue": "={{ $json.task_name }}"
+            },
+            {
+              "fieldId": "description",
+              "fieldValue": "={{ $json.description }}"
+            },
+            {
+              "fieldId": "assigned_to",
+              "fieldValue": "={{ $json.assigned_to }}"
+            },
+            {
+              "fieldId": "due_date",
+              "fieldValue": "={{ $json.due_date }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "={{ $json.category }}"
+            },
+            {
+              "fieldId": "priority",
+              "fieldValue": "={{ $json.priority }}"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000008",
+      "name": "Create Onboarding Tasks",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2848, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "include": "allFieldsExcept",
+        "fieldsToExclude": "id, created_at, updated_at",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000009",
+      "name": "Aggregate Tasks",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [3232, 672]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Placements"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "candidate_name": "={{ $('Validate and Calculate Fees').first().json.candidate_name }}",
+            "company_name": "={{ $('Validate and Calculate Fees').first().json.company_name }}",
+            "job_title": "={{ $('Validate and Calculate Fees').first().json.job_title }}",
+            "start_date": "={{ $('Validate and Calculate Fees').first().json.start_date }}",
+            "salary": "={{ $('Validate and Calculate Fees').first().json.first_year_base_salary }}",
+            "fee_pct": "={{ $('Validate and Calculate Fees').first().json.fee_percentage }}",
+            "fee_amount": "={{ $('Validate and Calculate Fees').first().json.first_year_base_salary * $('Validate and Calculate Fees').first().json.fee_percentage / 100 }}",
+            "guarantee_end": "={{ $('Validate and Calculate Fees').first().json.guarantee_end_date }}",
+            "ownership_end": "={{ $('Validate and Calculate Fees').first().json.ownership_end_date }}",
+            "status": "active"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000010",
+      "name": "Append to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [3616, 672],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Validate and Calculate Fees').first().json;\nconst placementRecord = $('Insert Placement').first().json;\n\nconst salary = parseFloat(data.first_year_base_salary);\nconst feePct = parseFloat(data.fee_percentage);\nconst feeAmount = (salary * feePct / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });\nconst salaryFormatted = salary.toLocaleString('en-US', { style: 'currency', currency: 'USD' });\n\nconst startDate = new Date(data.start_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\nconst guaranteeEnd = new Date(data.guarantee_end_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\nconst ownershipEnd = new Date(data.ownership_end_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\nconst paymentDue = new Date(data.payment_due_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\n\nconst employerHtml = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #1e3a5f; padding: 24px 32px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 22px;\">Placement Confirmation</h1>\n    <p style=\"color: #93c5fd; margin: 8px 0 0 0; font-size: 14px;\">AnnMar Consulting | Clinical Research Recruitment</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">Dear Hiring Team,</p>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 24px;\">\n      We are pleased to confirm that <strong>${data.candidate_name}</strong> has been successfully placed as\n      <strong>${data.job_title}</strong> at <strong>${data.company_name}</strong>.\n    </p>\n\n    <div style=\"background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #1e3a5f; margin: 0 0 16px 0; font-size: 16px;\">Placement Summary</h3>\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Candidate</td><td style=\"padding: 6px 0; font-weight: 600;\">${data.candidate_name}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Position</td><td style=\"padding: 6px 0; font-weight: 600;\">${data.job_title}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Start Date</td><td style=\"padding: 6px 0; font-weight: 600;\">${startDate}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Base Salary</td><td style=\"padding: 6px 0; font-weight: 600;\">${salaryFormatted}</td></tr>\n      </table>\n    </div>\n\n    <div style=\"background-color: #fefce8; border: 1px solid #fde68a; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #92400e; margin: 0 0 16px 0; font-size: 16px;\">Fee &amp; Terms</h3>\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Fee Percentage</td><td style=\"padding: 6px 0; font-weight: 600;\">${feePct}%${data.enterprise_rate_eligible ? ' (Enterprise Rate)' : ''}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Fee Amount</td><td style=\"padding: 6px 0; font-weight: 600;\">${feeAmount}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Payment Due</td><td style=\"padding: 6px 0; font-weight: 600;\">${paymentDue}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">90-Day Guarantee Until</td><td style=\"padding: 6px 0; font-weight: 600;\">${guaranteeEnd}</td></tr>\n      </table>\n    </div>\n\n    <div style=\"background-color: #f0fdf4; border-left: 4px solid #22c55e; padding: 16px; margin-bottom: 24px; border-radius: 4px;\">\n      <p style=\"margin: 0; font-size: 14px; line-height: 1.6;\">\n        <strong>90-Day Success Guarantee:</strong> If the placed candidate leaves within 90 days, AnnMar Consulting will provide a free replacement or a full fee credit.\n      </p>\n    </div>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 8px;\">An invoice will be sent separately. Please reach out if you have any questions.</p>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin: 24px 0 0 0;\">Best regards,<br><strong>AnnMar Consulting</strong><br><span style=\"color: #6b7280; font-size: 14px;\">Clinical Research Recruitment</span></p>\n  </div>\n</div>\n`;\n\nconst candidateHtml = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #1e3a5f; padding: 24px 32px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 22px;\">Congratulations on Your Placement!</h1>\n    <p style=\"color: #93c5fd; margin: 8px 0 0 0; font-size: 14px;\">AnnMar Consulting | Clinical Research Recruitment</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">Dear ${data.candidate_name},</p>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 24px;\">\n      We are thrilled to confirm your placement as <strong>${data.job_title}</strong> at <strong>${data.company_name}</strong>. Your clinical research expertise and qualifications made you an outstanding fit for this role.\n    </p>\n\n    <div style=\"background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #1e3a5f; margin: 0 0 16px 0; font-size: 16px;\">Your Placement Details</h3>\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Position</td><td style=\"padding: 6px 0; font-weight: 600;\">${data.job_title}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Company</td><td style=\"padding: 6px 0; font-weight: 600;\">${data.company_name}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Start Date</td><td style=\"padding: 6px 0; font-weight: 600;\">${startDate}</td></tr>\n      </table>\n    </div>\n\n    <div style=\"background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 16px; margin-bottom: 24px; border-radius: 4px;\">\n      <h3 style=\"color: #1e40af; margin: 0 0 12px 0; font-size: 15px;\">What Happens Next</h3>\n      <ol style=\"margin: 0; padding-left: 20px; line-height: 2; font-size: 14px;\">\n        <li>You will receive onboarding instructions from ${data.company_name}</li>\n        <li>An AnnMar consultant will check in with you at <strong>30 days</strong> and <strong>90 days</strong></li>\n        <li>Complete any pre-employment requirements before your start date</li>\n        <li>Reach out to us anytime if you need support during your transition</li>\n      </ol>\n    </div>\n\n    <div style=\"background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; margin-bottom: 24px; text-align: center;\">\n      <p style=\"margin: 0; font-size: 15px; font-weight: 600; color: #166534;\">Your success is our success. We are here to support you!</p>\n    </div>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin: 24px 0 0 0;\">Warm regards,<br><strong>AnnMar Consulting</strong><br><span style=\"color: #6b7280; font-size: 14px;\">Clinical Research Recruitment</span></p>\n  </div>\n</div>\n`;\n\nreturn [\n  {\n    json: {\n      employer_email: data.employer_email,\n      employer_subject: 'Placement Confirmed: ' + data.candidate_name + ' as ' + data.job_title,\n      employer_html: employerHtml,\n      candidate_email: data.candidate_email,\n      candidate_subject: 'Congratulations! Your Placement as ' + data.job_title + ' at ' + data.company_name,\n      candidate_html: candidateHtml,\n      placement_id: placementRecord.id\n    }\n  }\n];"
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000011",
+      "name": "Build Emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4000, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.employer_email }}",
+        "subject": "={{ $json.employer_subject }}",
+        "message": "={{ $json.employer_html }}",
+        "options": {
+          "ccList": "admin@annmarconsulting.com"
+        }
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000012",
+      "name": "Send Employer Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [4384, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Build Emails').first().json.candidate_email }}",
+        "subject": "={{ $('Build Emails').first().json.candidate_subject }}",
+        "message": "={{ $('Build Emails').first().json.candidate_html }}",
+        "options": {
+          "ccList": "admin@annmarconsulting.com"
+        }
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000013",
+      "name": "Send Candidate Congratulations",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [4768, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "placement_created"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "placement"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Build Emails').first().json.placement_id }}"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000014",
+      "name": "Log Activity",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [5152, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000015",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [160, 1200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const errorData = $input.first().json;\n\nconst workflowName = errorData.workflow?.name || 'AnnMar Placement Onboarding';\nconst nodeName = errorData.execution?.error?.node?.name || 'Unknown Node';\nconst errorMessage = errorData.execution?.error?.message || 'Unknown error occurred';\nconst executionId = errorData.execution?.id || 'N/A';\nconst timestamp = new Date().toISOString();\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #991b1b; padding: 20px 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: #ffffff; margin: 0; font-size: 18px;\">Workflow Error Alert</h2>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n      <tr><td style=\"padding: 8px 0; color: #6b7280; width: 130px;\">Workflow</td><td style=\"padding: 8px 0; font-weight: 600;\">${workflowName}</td></tr>\n      <tr><td style=\"padding: 8px 0; color: #6b7280;\">Failed Node</td><td style=\"padding: 8px 0; font-weight: 600;\">${nodeName}</td></tr>\n      <tr><td style=\"padding: 8px 0; color: #6b7280;\">Execution ID</td><td style=\"padding: 8px 0; font-family: monospace; font-size: 13px;\">${executionId}</td></tr>\n      <tr><td style=\"padding: 8px 0; color: #6b7280;\">Timestamp</td><td style=\"padding: 8px 0;\">${timestamp}</td></tr>\n    </table>\n    <div style=\"background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 16px; margin-top: 16px;\">\n      <h4 style=\"color: #991b1b; margin: 0 0 8px 0; font-size: 14px;\">Error Message</h4>\n      <p style=\"margin: 0; font-size: 13px; font-family: monospace; color: #7f1d1d; white-space: pre-wrap;\">${errorMessage}</p>\n    </div>\n    <p style=\"margin: 20px 0 0 0; font-size: 13px; color: #9ca3af;\">Check the n8n execution log for full details.</p>\n  </div>\n</div>\n`;\n\nreturn [\n  {\n    json: {\n      email: 'admin@annmarconsulting.com',\n      subject: '[ALERT] Placement Workflow Failed: ' + nodeName,\n      html: html\n    }\n  }\n];"
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000016",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [544, 1200]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1001-4a0e-b5f6-000000000017",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [928, 1200],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR PLACEMENT ONBOARDING WORKFLOW\n========================================\n\nPlacement pipeline for AnnMar Consulting's\nclinical research recruitment platform.\n\nSETUP CHECKLIST:\n- Supabase credentials (service_role key)\n- Gmail OAuth2 credentials\n- Google Sheets OAuth2 credentials\n- Onboarding task templates seeded\n- Webhook URL configured in Next.js\n\nWORKFLOW: 14 Main Nodes + 3 Error Nodes\n1. Webhook (POST)\n2. Validate & Calculate Fees\n3. Insert Placement\n4. Update Application -> placed\n5. Update Candidate -> placed/hired\n6. Query Onboarding Templates\n7. Generate Onboarding Tasks\n8. Create Onboarding Tasks\n9. Aggregate Tasks\n10. Append to Google Sheets\n11. Build Emails\n12. Send Employer Notification\n13. Send Candidate Congratulations\n14. Log Activity\n\nBUSINESS RULES:\n- Fee: 20% standard, 18% enterprise\n- 90-Day Success Guarantee\n- 12-Month Candidate Ownership\n- fee_amount is GENERATED column (never insert)",
+        "height": 600,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-592, 0],
+      "id": "a1b2c3d4-1001-4a0e-b5f6-100000000001",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## WEBHOOK: NEW PLACEMENT\n========================\n\nHTTP Method: POST\nPath: annmar/placement\n\nREQUIRED FIELDS:\n- application_id (UUID)\n- candidate_id (UUID)\n- employer_id (UUID)\n- job_id (UUID)\n- start_date (YYYY-MM-DD)\n- first_year_base_salary (number)\n- candidate_name (string)\n- candidate_email (string)\n- company_name (string)\n- job_title (string)\n\nOPTIONAL FIELDS:\n- employer_email (string)\n- enterprise_rate_eligible (bool)\n\nTriggered from Next.js via:\nN8N_WEBHOOK_NEW_PLACEMENT env var",
+        "height": 560,
+        "width": 352,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "id": "a1b2c3d4-1001-4a0e-b5f6-100000000002",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## VALIDATE & CALCULATE FEES\n===========================\n\nPURPOSE: Validate input and compute\nall derived dates and fee percentage.\n\nCALCULATIONS:\n- fee_percentage: 18% if enterprise, else 20%\n- guarantee_end_date: start + 90 days\n- ownership_end_date: start + 12 months\n- payment_due_date: start + 30 days\n- invoice_date: start_date\n- 30-day checkin: start + 30 days\n- 90-day checkin: start + 90 days\n\nNOTE: fee_amount is a GENERATED column\nin PostgreSQL. It is computed as:\nsalary * fee_percentage / 100\nNEVER insert fee_amount directly.",
+        "height": 560,
+        "width": 368,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [368, 0],
+      "id": "a1b2c3d4-1001-4a0e-b5f6-100000000003",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## SUPABASE UPDATES\n==================\n\nThree sequential Supabase operations:\n\n1. INSERT annmar_recr_placements\n   - All calculated fields from node 2\n   - Excludes fee_amount (GENERATED)\n\n2. UPDATE annmar_recr_applications\n   - Set status = 'placed'\n   - Match by id = application_id\n\n3. UPDATE annmar_recr_candidate_profiles\n   - Set status = 'placed'\n   - Set interview_stage = 'hired'\n   - Match by id = candidate_id\n\nCREDENTIALS: service_role key\n(required for RLS bypass)",
+        "height": 560,
+        "width": 768,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [752, 0],
+      "id": "a1b2c3d4-1001-4a0e-b5f6-100000000004",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## ONBOARDING TASKS\n==================\n\n1. Query templates where\n   onboarding_type = 'placement'\n   AND is_active = true\n\n2. For each template, calculate:\n   due_date = start_date + due_in_days\n\n3. Insert tasks into\n   annmar_recr_onboarding_tasks\n\n4. Aggregate all tasks into single item\n   (prevents duplicate downstream calls)\n\nFIELDS PER TASK:\nonboarding_type, reference_id, task_name,\ndescription, assigned_to, due_date,\nstatus, category, priority",
+        "height": 560,
+        "width": 768,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1904, 0],
+      "id": "a1b2c3d4-1001-4a0e-b5f6-100000000005",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "## GOOGLE SHEETS TRACKING\n========================\n\nAppend placement summary to\n\"Placements\" tab in Google Sheets.\n\nDOCUMENT: SPREADSHEET_ID (replace)\nSHEET TAB: Placements\n\nCOLUMNS:\ncandidate_name, company_name, job_title,\nstart_date, salary, fee_pct, fee_amount,\nguarantee_end, ownership_end, status\n\nNOTE: fee_amount is calculated in the\nexpression (salary * pct / 100) for\ndisplay purposes only.",
+        "height": 560,
+        "width": 368,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [3440, 0],
+      "id": "a1b2c3d4-1001-4a0e-b5f6-100000000006",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "content": "## EMAIL NOTIFICATIONS\n=====================\n\n1. Build Emails (Code Node)\n   - Generates employer notification HTML\n   - Generates candidate congratulations HTML\n   - Returns single item with both sets\n\n2. Send Employer Notification\n   - To: employer_email\n   - CC: admin@annmarconsulting.com\n   - Includes fee summary & guarantee\n\n3. Send Candidate Congratulations\n   - To: candidate_email\n   - CC: admin@annmarconsulting.com\n   - Includes start date & next steps\n\nBRANDING: AnnMar clinical blue (#1e3a5f)",
+        "height": 560,
+        "width": 768,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [3824, 0],
+      "id": "a1b2c3d4-1001-4a0e-b5f6-100000000007",
+      "name": "Sticky Note6"
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n===============\n\nCatches any workflow errors and\nsends an alert email to admin.\n\nINCLUDES:\n- Workflow name\n- Failed node name\n- Execution ID\n- Error message\n- Timestamp\n\nSENDS TO:\nadmin@annmarconsulting.com\n\nTROUBLESHOOTING:\nCheck n8n execution log\nfor full error details.",
+        "height": 400,
+        "width": 352,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, 1040],
+      "id": "a1b2c3d4-1001-4a0e-b5f6-100000000008",
+      "name": "Sticky Note7"
+    }
+  ],
+  "connections": {
+    "New Placement": {
+      "main": [
+        [
+          {
+            "node": "Validate and Calculate Fees",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Calculate Fees": {
+      "main": [
+        [
+          {
+            "node": "Insert Placement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Placement": {
+      "main": [
+        [
+          {
+            "node": "Update Application to Placed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Application to Placed": {
+      "main": [
+        [
+          {
+            "node": "Update Candidate to Placed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Candidate to Placed": {
+      "main": [
+        [
+          {
+            "node": "Query Onboarding Templates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Onboarding Templates": {
+      "main": [
+        [
+          {
+            "node": "Generate Onboarding Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Onboarding Tasks": {
+      "main": [
+        [
+          {
+            "node": "Create Onboarding Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Onboarding Tasks": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Tasks": {
+      "main": [
+        [
+          {
+            "node": "Append to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Build Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Emails": {
+      "main": [
+        [
+          {
+            "node": "Send Employer Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Employer Notification": {
+      "main": [
+        [
+          {
+            "node": "Send Candidate Congratulations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Candidate Congratulations": {
+      "main": [
+        [
+          {
+            "node": "Log Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-placement-onboarding-workflow"
+  }
+}

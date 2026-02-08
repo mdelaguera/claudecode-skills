@@ -1,0 +1,204 @@
+ONBOARDFLOW - END USER LICENSE AGREEMENT
+
+Version 1.0
+Effective Date: October 5, 2025
+
+This End User License Agreement ("Agreement") is between you ("Licensee") and the creator of OnboardFlow ("Licensor").
+
+By purchasing and using this product, you agree to the following terms:
+
+═══════════════════════════════════════════════════════════════
+
+1. LICENSE GRANT
+
+Subject to the terms of this Agreement, Licensor grants Licensee a non-exclusive, non-transferable license to use the OnboardFlow package ("Software").
+
+License Types:
+
+A. SINGLE LICENSE ($79)
+   - Use for ONE (1) company or organization
+   - Unlimited employees within that organization
+   - Cannot use for client work
+
+B. AGENCY LICENSE ($199)
+   - Use for up to FIVE (5) client companies
+   - Unlimited employees per client
+   - Can provide as a service to clients
+
+C. UNLIMITED LICENSE ($399)
+   - Use for unlimited companies/clients
+   - Unlimited employees
+   - Can provide as a service to unlimited clients
+
+═══════════════════════════════════════════════════════════════
+
+2. PERMITTED USES
+
+You MAY:
+✓ Install and use the Software according to your license type
+✓ Modify and customize the Software for your needs
+✓ Use the Software for commercial purposes
+✓ Create derivative works for your own use
+✓ Use for unlimited employees within licensed companies
+
+═══════════════════════════════════════════════════════════════
+
+3. RESTRICTIONS
+
+You MAY NOT:
+✗ Resell, redistribute, or sublicense the Software
+✗ Share the Software with unlicensed parties
+✗ Claim the Software as your own creation
+✗ Remove or modify copyright notices
+✗ Use beyond the scope of your license type
+✗ Create competing products based on this Software
+✗ Share your download link publicly
+
+═══════════════════════════════════════════════════════════════
+
+4. INTELLECTUAL PROPERTY
+
+The Software, including all code, documentation, and design, remains the intellectual property of the Licensor. This license does not transfer ownership, only usage rights.
+
+═══════════════════════════════════════════════════════════════
+
+5. UPDATES AND SUPPORT
+
+INCLUDED:
+✓ Bug fixes and security updates
+✓ Documentation improvements
+✓ Email support for setup questions
+
+NOT INCLUDED:
+✗ Custom development
+✗ Integration with third-party tools (beyond what's documented)
+✗ Training sessions
+✗ Ongoing maintenance
+
+Update Policy:
+- Single License: Updates for 1 year
+- Agency License: Updates for 2 years
+- Unlimited License: Lifetime updates
+
+═══════════════════════════════════════════════════════════════
+
+6. WARRANTY DISCLAIMER
+
+THE SOFTWARE IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT.
+
+═══════════════════════════════════════════════════════════════
+
+7. LIMITATION OF LIABILITY
+
+IN NO EVENT SHALL THE LICENSOR BE LIABLE FOR ANY SPECIAL, INCIDENTAL, INDIRECT, OR CONSEQUENTIAL DAMAGES WHATSOEVER ARISING OUT OF THE USE OF OR INABILITY TO USE THE SOFTWARE.
+
+═══════════════════════════════════════════════════════════════
+
+8. REFUND POLICY
+
+14-Day Money-Back Guarantee:
+
+If you cannot get the Software working following the provided documentation, you may request a full refund within 14 days of purchase.
+
+Refund Conditions:
+✓ Must be requested within 14 days
+✓ Must demonstrate attempt to follow setup guide
+✓ Must describe the issue encountered
+
+No refunds after 14 days or if:
+✗ Software is working as documented
+✗ You changed your mind
+✗ You found a free alternative
+✗ You didn't follow the setup guide
+
+═══════════════════════════════════════════════════════════════
+
+9. TERMINATION
+
+This license is effective until terminated. Your rights under this license will terminate automatically without notice if you fail to comply with any term of this Agreement.
+
+Upon termination, you must:
+- Cease all use of the Software
+- Delete all copies of the Software
+- Destroy any derivative works
+
+═══════════════════════════════════════════════════════════════
+
+10. THIRD-PARTY SERVICES
+
+This Software requires third-party services (n8n, Supabase, Gmail) which have their own terms of service. You are responsible for:
+
+- Creating accounts with these services
+- Complying with their terms of service
+- Any costs associated with these services
+- Data privacy and security on these platforms
+
+The Licensor is not responsible for:
+- Changes to third-party service APIs
+- Third-party service outages
+- Third-party service pricing changes
+- Third-party service terms violations
+
+═══════════════════════════════════════════════════════════════
+
+11. DATA PRIVACY
+
+The Software processes employee data. You are responsible for:
+
+✓ Complying with data protection laws (GDPR, CCPA, etc.)
+✓ Obtaining necessary consents from employees
+✓ Securing employee data
+✓ Implementing appropriate data retention policies
+✓ Handling data breaches according to applicable law
+
+The Licensor:
+✗ Does not collect or store your employee data
+✗ Is not responsible for your data privacy compliance
+✗ Is not a data processor under GDPR
+
+═══════════════════════════════════════════════════════════════
+
+12. MODIFICATIONS TO AGREEMENT
+
+The Licensor reserves the right to modify this Agreement at any time. Changes will not affect existing licenses but will apply to new purchases.
+
+You will be notified of material changes via:
+- Email (if provided)
+- Product download page
+- Documentation updates
+
+═══════════════════════════════════════════════════════════════
+
+13. GOVERNING LAW
+
+This Agreement shall be governed by and construed in accordance with the laws of [Your Jurisdiction], without regard to its conflict of law provisions.
+
+═══════════════════════════════════════════════════════════════
+
+14. ENTIRE AGREEMENT
+
+This Agreement constitutes the entire agreement between you and the Licensor regarding the Software and supersedes all prior agreements and understandings.
+
+═══════════════════════════════════════════════════════════════
+
+15. CONTACT INFORMATION
+
+For questions about this license:
+
+Email: support@yourcompany.com
+Website: yourwebsite.com
+Discord: [Your Discord Link]
+
+═══════════════════════════════════════════════════════════════
+
+16. ACKNOWLEDGMENT
+
+BY PURCHASING AND USING THIS SOFTWARE, YOU ACKNOWLEDGE THAT YOU HAVE READ THIS AGREEMENT, UNDERSTAND IT, AND AGREE TO BE BOUND BY ITS TERMS AND CONDITIONS.
+
+═══════════════════════════════════════════════════════════════
+
+Copyright © 2025 [Your Company Name]. All rights reserved.
+
+OnboardFlow™ is a trademark of [Your Company Name].
+n8n® is a registered trademark of n8n GmbH.
+Supabase® is a registered trademark of Supabase, Inc.

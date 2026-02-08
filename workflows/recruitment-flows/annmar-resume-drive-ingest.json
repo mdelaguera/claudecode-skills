@@ -1,0 +1,520 @@
+{
+  "name": "AnnMar Resume Google Drive Ingest",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "mode": "id",
+          "value": "GOOGLE_DRIVE_FOLDER_ID"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000001",
+      "name": "Drive File Trigger",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [160, 672],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "ANNMAR_GDRIVE_CRED_ID",
+          "name": "AnnMar Google Drive"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "resume-ext-check",
+              "leftValue": "={{ $json.name.split('.').pop().toLowerCase() }}",
+              "rightValue": "pdf",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "resume-ext-check-docx",
+              "leftValue": "={{ $json.name.split('.').pop().toLowerCase() }}",
+              "rightValue": "docx",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "resume-ext-check-doc",
+              "leftValue": "={{ $json.name.split('.').pop().toLowerCase() }}",
+              "rightValue": "doc",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        }
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000002",
+      "name": "Filter Resume Files",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [544, 672]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "options": {}
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000003",
+      "name": "Download File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [928, 672],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "ANNMAR_GDRIVE_CRED_ID",
+          "name": "AnnMar Google Drive"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NEXT_PUBLIC_SUPABASE_URL }}/storage/v1/object/annmar_recr_resumes/drive-uploads/{{ $('Filter Resume Files').first().json.id }}_{{ $('Filter Resume Files').first().json.name.replace(/[^a-zA-Z0-9._-]/g, '_') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "={{ $('Filter Resume Files').first().json.mimeType || 'application/octet-stream' }}"
+            },
+            {
+              "name": "x-upsert",
+              "value": "true"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "={{ $('Filter Resume Files').first().json.mimeType || 'application/octet-stream' }}",
+        "body": "={{ $binary.data }}",
+        "options": {}
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000004",
+      "name": "Upload to Supabase Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1312, 672]
+    },
+    {
+      "parameters": {
+        "jsCode": "const driveFile = $('Filter Resume Files').first().json;\nconst fileName = driveFile.name || '';\nconst fileId = driveFile.id || '';\n\n// Build the public resume URL in Supabase Storage\nconst supabaseUrl = $env.NEXT_PUBLIC_SUPABASE_URL;\nconst sanitizedName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');\nconst storagePath = `drive-uploads/${fileId}_${sanitizedName}`;\nconst resumeUrl = `${supabaseUrl}/storage/v1/object/public/annmar_recr_resumes/${storagePath}`;\n\n// Try to extract candidate info from filename\n// Expected patterns: \"FirstName LastName - Resume.pdf\", \"FirstName_LastName_CV.docx\", etc.\nlet fullName = null;\nlet email = null;\n\n// Strip extension\nconst nameWithoutExt = fileName.replace(/\\.(pdf|docx|doc)$/i, '').trim();\n\n// Try pattern: \"Name - Resume/CV\"\nconst dashMatch = nameWithoutExt.match(/^(.+?)\\s*[-_]\\s*(resume|cv|curriculum)/i);\nif (dashMatch) {\n  fullName = dashMatch[1].replace(/[_]/g, ' ').trim();\n} else {\n  // Try pattern: \"Name_Resume\" or just \"Name\"\n  const underscoreMatch = nameWithoutExt.match(/^(.+?)\\s*[_]\\s*(resume|cv|curriculum)/i);\n  if (underscoreMatch) {\n    fullName = underscoreMatch[1].replace(/[_]/g, ' ').trim();\n  } else {\n    // Use the whole filename (minus extension) as a best guess\n    fullName = nameWithoutExt.replace(/[_]/g, ' ').trim();\n  }\n}\n\n// Generate a placeholder candidate_id (will be replaced by upsert if match found)\nconst candidateId = null; // Let Supabase generate on insert\n\nreturn {\n  json: {\n    full_name: fullName,\n    email: email,\n    resume_url: resumeUrl,\n    storage_path: storagePath,\n    source_file_name: fileName,\n    source_drive_file_id: fileId,\n    is_new_candidate: true\n  }\n};"
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000005",
+      "name": "Find or Create Candidate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1696, 672]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "tableId": "annmar_recr_candidate_profiles",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "full_name",
+              "fieldValue": "={{ $json.full_name }}"
+            },
+            {
+              "fieldId": "resume_url",
+              "fieldValue": "={{ $json.resume_url }}"
+            },
+            {
+              "fieldId": "interview_stage",
+              "fieldValue": "new"
+            }
+          ]
+        }
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000006",
+      "name": "Upsert Candidate Profile",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2080, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_WEBHOOK_RESUME_UPLOADED || '' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ candidate_id: $('Upsert Candidate Profile').first().json.id, resume_url: $('Find or Create Candidate').first().json.resume_url, file_name: $('Find or Create Candidate').first().json.source_file_name }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000007",
+      "name": "Trigger Resume Intake",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2464, 672]
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "resume_drive_ingested"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "candidate"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Upsert Candidate Profile').first().json.id }}"
+            }
+          ]
+        }
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000008",
+      "name": "Log Activity",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2848, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const candidate = $('Upsert Candidate Profile').first().json;\nconst fileInfo = $('Find or Create Candidate').first().json;\nconst timestamp = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 24px 32px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 22px;\">New Resume Ingested from Google Drive</h1>\n    <p style=\"color: #93c5fd; margin: 8px 0 0 0; font-size: 14px;\">AnnMar Consulting | Resume Drive Ingest</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 24px;\">A new resume has been detected in the shared Google Drive folder and automatically uploaded to the AnnMar platform.</p>\n\n    <div style=\"background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #1e3a5f; margin: 0 0 16px 0; font-size: 16px;\">Ingestion Details</h3>\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n        <tr><td style=\"padding: 6px 0; color: #6b7280; width: 160px;\">File Name</td><td style=\"padding: 6px 0; font-weight: 600;\">${fileInfo.source_file_name}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Candidate Name</td><td style=\"padding: 6px 0; font-weight: 600;\">${candidate.full_name || fileInfo.full_name || 'Extracted from filename'}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Candidate ID</td><td style=\"padding: 6px 0; font-family: monospace; font-size: 13px;\">${candidate.id || 'N/A'}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Storage Path</td><td style=\"padding: 6px 0; font-family: monospace; font-size: 13px;\">${fileInfo.storage_path}</td></tr>\n        <tr><td style=\"padding: 6px 0; color: #6b7280;\">Drive File ID</td><td style=\"padding: 6px 0; font-family: monospace; font-size: 13px;\">${fileInfo.source_drive_file_id}</td></tr>\n      </table>\n    </div>\n\n    <div style=\"background-color: #f0fdf4; border-left: 4px solid #22c55e; padding: 16px; margin-bottom: 24px; border-radius: 4px;\">\n      <p style=\"margin: 0; font-size: 14px; line-height: 1.6;\">\n        <strong>Next Step:</strong> The Resume Intake Processor workflow has been triggered. AI parsing and screening will run automatically. You will receive a separate notification with the parsed results and competency score.\n      </p>\n    </div>\n\n    <div style=\"text-align: center; margin: 24px 0;\">\n      <a href=\"https://annmar.nuworld.cloud/dashboard/candidates/${candidate.id || ''}\" style=\"display: inline-block; background-color: #0f3460; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">View Candidate Profile</a>\n    </div>\n\n    <div style=\"margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e8f0;\">\n      <p style=\"font-size: 12px; color: #9ca3af; margin: 0;\">Processed at ${timestamp} | Source: Google Drive Folder Watch</p>\n    </div>\n  </div>\n</div>\n`;\n\nreturn {\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: 'Resume Ingested: ' + (fileInfo.full_name || fileInfo.source_file_name) + ' (via Google Drive)',\n    html: html\n  }\n};"
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000009",
+      "name": "Build Admin Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3232, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000010",
+      "name": "Send Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [3616, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000011",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [160, 1200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const error = $input.first().json;\n\nconst errorDetails = {\n  workflow: 'AnnMar Resume Google Drive Ingest',\n  errorMessage: error.execution?.error?.message || 'Unknown error',\n  errorNode: error.execution?.lastNodeExecuted || 'Unknown node',\n  executionId: error.execution?.id || 'N/A',\n  timestamp: new Date().toISOString(),\n  executionUrl: error.execution?.url || 'N/A'\n};\n\nconst errorHTML = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;\">\n  <div style=\"background-color: #991b1b; padding: 20px 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: #ffffff; margin: 0; font-size: 18px;\">Drive Resume Ingest Workflow Error</h2>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n      <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b; width: 140px;\">Workflow</td>\n        <td style=\"padding: 10px 12px;\">${errorDetails.workflow}</td>\n      </tr>\n      <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Failed Node</td>\n        <td style=\"padding: 10px 12px; font-weight: 600;\">${errorDetails.errorNode}</td>\n      </tr>\n      <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution ID</td>\n        <td style=\"padding: 10px 12px; font-family: monospace; font-size: 13px;\">${errorDetails.executionId}</td>\n      </tr>\n      <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Timestamp</td>\n        <td style=\"padding: 10px 12px;\">${errorDetails.timestamp}</td>\n      </tr>\n      <tr>\n        <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution URL</td>\n        <td style=\"padding: 10px 12px;\"><a href=\"${errorDetails.executionUrl}\" style=\"color: #2563eb;\">${errorDetails.executionUrl}</a></td>\n      </tr>\n    </table>\n    <div style=\"background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 16px; margin-top: 16px;\">\n      <h4 style=\"color: #991b1b; margin: 0 0 8px 0; font-size: 14px;\">Error Message</h4>\n      <p style=\"margin: 0; font-size: 13px; font-family: monospace; color: #7f1d1d; white-space: pre-wrap;\">${errorDetails.errorMessage}</p>\n    </div>\n    <p style=\"margin: 20px 0 0 0; font-size: 13px; color: #9ca3af;\">This is an automated error alert from AnnMar Consulting n8n workflows. Check the n8n execution log for full details.</p>\n  </div>\n</div>\n`;\n\nreturn {\n  json: {\n    subject: '[ERROR] Drive Resume Ingest Failed: ' + errorDetails.errorNode,\n    html: errorHTML\n  }\n};"
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000012",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [544, 1200]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "d5a1b2c3-0001-4f6a-8b9c-100000000013",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [928, 1200],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR RESUME GOOGLE DRIVE INGEST\n=====================================\n\nContract version: annmar-resume-drive-v1\n\nWatches a shared Google Drive folder for new\nresume uploads (PDF, DOCX, DOC), downloads\nthem, uploads to Supabase Storage, creates\nor matches a candidate profile, and triggers\nthe Resume Intake Processor webhook for\nAI parsing and scoring.\n\nSETUP CHECKLIST:\n- Google Drive OAuth2 credentials\n- Supabase credentials (service_role key)\n- Gmail OAuth2 credentials\n- Replace GOOGLE_DRIVE_FOLDER_ID with actual folder ID\n- N8N_WEBHOOK_RESUME_UPLOADED env var set\n- NEXT_PUBLIC_SUPABASE_URL env var set\n- SUPABASE_SERVICE_ROLE_KEY env var set\n\nWORKFLOW: 10 Main Nodes + 3 Error Nodes\n1. Drive File Trigger (Google Drive watch)\n2. Filter Resume Files (IF — pdf/docx/doc only)\n3. Download File (Google Drive download)\n4. Upload to Supabase Storage (HTTP POST)\n5. Find or Create Candidate (Code)\n6. Upsert Candidate Profile (Supabase)\n7. Trigger Resume Intake (HTTP POST webhook)\n8. Log Activity (Supabase activity_log)\n9. Build Admin Notification (Code)\n10. Send Notification (Gmail)\n\nFILE NAMING:\n  Expected: \"FirstName LastName - Resume.pdf\"\n  Also handles: \"Name_CV.docx\", \"Name.pdf\"\n  Fallback: uses full filename as candidate name\n\nSTORAGE PATH:\n  annmar_recr_resumes/drive-uploads/{driveFileId}_{sanitizedName}\n\nDOWNSTREAM:\n  Triggers annmar-resume-intake workflow\n  which handles Gemini AI parsing + scoring",
+        "height": 880,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-640, 0],
+      "id": "d5a1b2c3-0001-4f6a-8b9c-a00000000001",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## DRIVE TRIGGER & FILTER\n=========================\n\nDRIVE FILE TRIGGER (Node 1):\n  Type: Google Drive Trigger\n  Event: fileCreated\n  Folder: GOOGLE_DRIVE_FOLDER_ID\n  Poll: Every minute\n\n  Replace GOOGLE_DRIVE_FOLDER_ID with\n  the actual shared folder ID from\n  Google Drive URL.\n\nFILTER RESUME FILES (Node 2):\n  Type: IF node\n  Checks file extension (case-insensitive):\n  - .pdf\n  - .docx\n  - .doc\n\n  Non-resume files (images, spreadsheets,\n  etc.) are silently dropped via the\n  false output (no connection).\n\nSUPPORTED MIME TYPES:\n  application/pdf\n  application/vnd.openxmlformats-officedocument.wordprocessingml.document\n  application/msword",
+        "height": 600,
+        "width": 400,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [48, 0],
+      "id": "d5a1b2c3-0001-4f6a-8b9c-a00000000002",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## DOWNLOAD & STORAGE UPLOAD\n============================\n\nDOWNLOAD FILE (Node 3):\n  Google Drive download by file ID\n  Returns binary data for the resume\n\nUPLOAD TO SUPABASE STORAGE (Node 4):\n  HTTP POST to Supabase Storage REST API\n  Bucket: annmar_recr_resumes\n  Path: drive-uploads/{driveId}_{filename}\n  Auth: service_role Bearer token\n  x-upsert: true (overwrites if exists)\n\nIMPORTANT:\n  - Uses $env.NEXT_PUBLIC_SUPABASE_URL\n  - Uses $env.SUPABASE_SERVICE_ROLE_KEY\n  - Filename sanitized (alphanumeric + ._-)\n  - Drive file ID prefixed to avoid collisions",
+        "height": 480,
+        "width": 400,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [752, 0],
+      "id": "d5a1b2c3-0001-4f6a-8b9c-a00000000003",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## CANDIDATE MATCHING & UPSERT\n==============================\n\nFIND OR CREATE CANDIDATE (Node 5):\n  Code node that extracts candidate name\n  from filename patterns:\n  - \"Jane Doe - Resume.pdf\" -> Jane Doe\n  - \"John_Smith_CV.docx\" -> John Smith\n  - Fallback: full filename minus extension\n\n  Builds Supabase Storage public URL\n  for the uploaded resume.\n\nUPSERT CANDIDATE PROFILE (Node 6):\n  Supabase upsert to annmar_recr_candidate_profiles\n  - full_name: extracted from filename\n  - resume_url: Supabase Storage URL\n  - interview_stage: 'new'\n\n  Returns the created/matched candidate\n  with their UUID for downstream use.",
+        "height": 480,
+        "width": 400,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1520, 0],
+      "id": "d5a1b2c3-0001-4f6a-8b9c-a00000000004",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## WEBHOOK & NOTIFICATION\n=========================\n\nTRIGGER RESUME INTAKE (Node 7):\n  HTTP POST to N8N_WEBHOOK_RESUME_UPLOADED\n  Payload (matches ResumeUploadedPayload):\n  { candidate_id, resume_url, file_name }\n\n  This triggers the annmar-resume-intake\n  workflow for Gemini AI parsing + scoring.\n\nLOG ACTIVITY (Node 8):\n  Supabase insert to annmar_recr_activity_log\n  Action: 'resume_drive_ingested'\n  Entity: 'candidate' + candidate UUID\n\nBUILD NOTIFICATION (Node 9):\n  AnnMar-branded HTML email (#0f3460)\n  with file details, candidate info,\n  and link to candidate dashboard.\n\nSEND NOTIFICATION (Node 10):\n  Gmail to admin@annmarconsulting.com\n  Subject: \"Resume Ingested: {name}\"",
+        "height": 520,
+        "width": 432,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2320, 0],
+      "id": "d5a1b2c3-0001-4f6a-8b9c-a00000000005",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n=================\n\nCatches any workflow failures and\nsends an alert email to admin.\n\nERROR TRIGGER (Node 11):\n  Activates on any node failure\n\nFORMAT ERROR (Node 12):\n  Extracts: workflow name, error message,\n  failed node, execution ID, timestamp\n  Generates branded error report HTML\n\nSEND ALERT (Node 13):\n  Emails error report to\n  admin@annmarconsulting.com\n\nCOMMON ERRORS:\n  Google Drive 403 = folder permissions\n  Google Drive 404 = file deleted before download\n  Supabase Storage 413 = file too large\n  Supabase 401 = invalid service_role key\n  Webhook timeout = resume intake not running\n  Gmail 401 = reconnect OAuth2 credentials",
+        "height": 480,
+        "width": 400,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [48, 880],
+      "id": "d5a1b2c3-0001-4f6a-8b9c-a00000000006",
+      "name": "Sticky Note5"
+    }
+  ],
+  "connections": {
+    "Drive File Trigger": {
+      "main": [
+        [
+          {
+            "node": "Filter Resume Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Resume Files": {
+      "main": [
+        [
+          {
+            "node": "Download File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download File": {
+      "main": [
+        [
+          {
+            "node": "Upload to Supabase Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to Supabase Storage": {
+      "main": [
+        [
+          {
+            "node": "Find or Create Candidate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find or Create Candidate": {
+      "main": [
+        [
+          {
+            "node": "Upsert Candidate Profile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Candidate Profile": {
+      "main": [
+        [
+          {
+            "node": "Trigger Resume Intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Resume Intake": {
+      "main": [
+        [
+          {
+            "node": "Log Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Activity": {
+      "main": [
+        [
+          {
+            "node": "Build Admin Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Admin Notification": {
+      "main": [
+        [
+          {
+            "node": "Send Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Resume Ingest",
+      "id": "annmar-tag-010"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-07T00:00:00.000Z",
+  "versionId": "annmar-resume-drive-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  }
+}

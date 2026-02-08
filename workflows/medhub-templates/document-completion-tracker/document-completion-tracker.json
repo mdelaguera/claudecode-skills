@@ -1,0 +1,353 @@
+{
+  "name": "MedStaff - Document Completion Tracker",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "document-completed",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Document Completed Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [512, 688],
+      "webhookId": "medstaff-doc-completed"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "preboarding_records",
+        "returnAll": false,
+        "limit": 1,
+        "filterType": "string",
+        "filterString": "employee_id=eq.{{ $json.body.employee_id }}"
+      },
+      "id": "query-record",
+      "name": "Query Preboarding Record",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [896, 688],
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const webhook = $('Document Completed Webhook').first().json.body;\nconst record = $input.first().json;\n\n// Parse documents if string\nlet docs = record.documents;\nif (typeof docs === 'string') docs = JSON.parse(docs);\n\n// Update the specific document\nconst docType = webhook.document_type;\ndocs[docType] = webhook.status || 'verified';\n\n// Check if all required docs are complete\nconst requiredDocs = ['i9', 'w4', 'directDeposit', 'emergencyContact', 'backgroundCheck'];\nconst completedDocs = requiredDocs.filter(d => docs[d] === 'verified' || docs[d] === 'received');\nconst allComplete = completedDocs.length === requiredDocs.length;\nconst completionPercent = Math.round((completedDocs.length / requiredDocs.length) * 100);\n\nreturn [{\n  json: {\n    employee_id: webhook.employee_id,\n    document_type: docType,\n    documents: docs,\n    allComplete,\n    completionPercent,\n    completedCount: completedDocs.length,\n    totalRequired: requiredDocs.length,\n    remainingDocs: requiredDocs.filter(d => !completedDocs.includes(d))\n  }\n}];"
+      },
+      "id": "check-completion",
+      "name": "Check Completion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1280, 688]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-all-complete",
+              "leftValue": "={{ $json.allComplete }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-complete",
+      "name": "All Documents Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1664, 688]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "preboarding_records",
+        "filterType": "string",
+        "filterString": "employee_id=eq.{{ $json.employee_id }}",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "docs_complete"
+            },
+            {
+              "fieldId": "documents",
+              "fieldValue": "={{ JSON.stringify($json.documents) }}"
+            }
+          ]
+        }
+      },
+      "id": "update-complete",
+      "name": "Update Status: Complete",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2048, 592],
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "profiles",
+        "returnAll": false,
+        "limit": 1,
+        "filterType": "string",
+        "filterString": "id=eq.{{ $('Check Completion').first().json.employee_id }}"
+      },
+      "id": "query-employee",
+      "name": "Query Employee Profile",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2432, 592],
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const employee = $input.first().json;\nconst completion = $('Check Completion').first().json;\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #16a34a; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0;\">Preboarding Documents Complete</h2>\n    <p style=\"color: #bbf7d0; margin: 8px 0 0 0; font-size: 14px;\">New hire is ready for Day 1</p>\n  </div>\n\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <div style=\"background: #f0fdf4; padding: 20px; border-radius: 8px; text-align: center; margin-bottom: 20px;\">\n      <p style=\"font-size: 14px; color: #6b7280; margin: 0 0 4px 0;\">Document Completion</p>\n      <p style=\"font-size: 36px; font-weight: 800; color: #16a34a; margin: 0;\">100%</p>\n      <p style=\"font-size: 14px; color: #6b7280; margin: 4px 0 0 0;\">${completion.totalRequired} of ${completion.totalRequired} documents verified</p>\n    </div>\n\n    <h3>Employee Details</h3>\n    <table style=\"width: 100%; font-size: 15px; margin: 12px 0;\">\n      <tr><td style=\"padding: 6px 0; color: #6b7280;\">Name:</td><td style=\"padding: 6px 0; font-weight: 600;\">${employee.full_name || 'N/A'}</td></tr>\n      <tr><td style=\"padding: 6px 0; color: #6b7280;\">Email:</td><td style=\"padding: 6px 0;\">${employee.email || 'N/A'}</td></tr>\n      <tr><td style=\"padding: 6px 0; color: #6b7280;\">Department:</td><td style=\"padding: 6px 0;\">${employee.department || 'N/A'}</td></tr>\n      <tr><td style=\"padding: 6px 0; color: #6b7280;\">Title:</td><td style=\"padding: 6px 0;\">${employee.title || 'N/A'}</td></tr>\n      <tr><td style=\"padding: 6px 0; color: #6b7280;\">Start Date:</td><td style=\"padding: 6px 0;\">${employee.start_date || 'N/A'}</td></tr>\n    </table>\n\n    <h3>Verified Documents</h3>\n    <ul style=\"font-size: 14px; line-height: 1.8; padding-left: 20px;\">\n      <li>Form I-9 (Employment Eligibility)</li>\n      <li>Form W-4 (Tax Withholding)</li>\n      <li>Direct Deposit Authorization</li>\n      <li>Emergency Contact Information</li>\n      <li>Background Check</li>\n    </ul>\n\n    <div style=\"background: #eff6ff; padding: 16px; border-radius: 8px; margin-top: 20px;\">\n      <strong style=\"color: #1e40af;\">Next Steps:</strong>\n      <ul style=\"font-size: 14px; margin: 8px 0 0 0; padding-left: 20px; line-height: 1.6;\">\n        <li>Ensure IT has provisioned equipment and accounts</li>\n        <li>Confirm Day 1 orientation schedule</li>\n        <li>Assign buddy/mentor if not already done</li>\n      </ul>\n    </div>\n\n    <div style=\"text-align: center; margin-top: 24px;\">\n      <a href=\"https://medhub.nuworld.cloud/manager-dashboard\" style=\"display: inline-block; background-color: #005A9C; color: white; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600;\">View in Dashboard</a>\n    </div>\n  </div>\n</div>`;\n\nreturn [{\n  json: {\n    subject: `Preboarding Complete: ${employee.full_name || 'New Hire'} is ready for Day 1`,\n    html,\n    employeeName: employee.full_name,\n    employeeId: completion.employee_id\n  }\n}];"
+      },
+      "id": "build-hr-notification",
+      "name": "Build HR Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2816, 592]
+    },
+    {
+      "parameters": {
+        "sendTo": "hr@medhub.nuworld.cloud",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "ccList": "michael@nuworldagency.com"
+        }
+      },
+      "id": "send-hr-notification",
+      "name": "Send HR Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [3200, 592],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tCYYx4PwABym10iz",
+          "name": "pm@cwc Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "preboarding_records",
+        "filterType": "string",
+        "filterString": "employee_id=eq.{{ $json.employee_id }}",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "documents",
+              "fieldValue": "={{ JSON.stringify($json.documents) }}"
+            }
+          ]
+        }
+      },
+      "id": "update-partial",
+      "name": "Update Partial Progress",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2048, 784],
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "audit_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "document_verified"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "preboarding"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ JSON.stringify({ employee_id: $json.employee_id, document_type: $json.document_type, completionPercent: $json.completionPercent }) }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "success"
+            }
+          ]
+        }
+      },
+      "id": "log-progress",
+      "name": "Log Progress",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2432, 784],
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## DOCUMENT COMPLETION TRACKER\n==============================\n\nTRIGGER: POST /webhook/document-completed\n\nPURPOSE:\nTracks individual document completions,\nupdates preboarding status, and notifies\nHR when all docs are verified.\n\nWEBHOOK PAYLOAD:\n{\n  employee_id: \"uuid\",\n  document_type: \"i9|w4|directDeposit|\n    emergencyContact|backgroundCheck\",\n  status: \"verified\",\n  signed_at: \"ISO date\"\n}\n\nROUTES:\n- All complete → Update status + notify HR\n- Partial → Update docs + log progress\n\nCREDENTIALS:\n- Supabase (service_role)\n- Gmail (OAuth2)\n\nTABLES:\n- preboarding_records (read/write)\n- profiles (read)\n- audit_logs (write)",
+        "height": 640,
+        "width": 432,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [320, -120],
+      "id": "sticky-overview",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Document Completed Webhook": {
+      "main": [
+        [
+          {
+            "node": "Query Preboarding Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Preboarding Record": {
+      "main": [
+        [
+          {
+            "node": "Check Completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Completion": {
+      "main": [
+        [
+          {
+            "node": "All Documents Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All Documents Complete?": {
+      "main": [
+        [
+          {
+            "node": "Update Status: Complete",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Partial Progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status: Complete": {
+      "main": [
+        [
+          {
+            "node": "Query Employee Profile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Employee Profile": {
+      "main": [
+        [
+          {
+            "node": "Build HR Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build HR Notification": {
+      "main": [
+        [
+          {
+            "node": "Send HR Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Partial Progress": {
+      "main": [
+        [
+          {
+            "node": "Log Progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "doc-tracker-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "75f6d128398187580e8b935bb80ecb82a95e612882224cb540cd0dafb1967334"
+  },
+  "id": "doc-completion-tracker-001",
+  "tags": [
+    {
+      "name": "healthcare",
+      "id": "healthcare-tag"
+    },
+    {
+      "name": "preboarding",
+      "id": "preboarding-tag"
+    }
+  ]
+}

@@ -1,0 +1,327 @@
+{
+  "name": "MedStaff - Onboarding Task Escalation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Daily 9am Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [512, 688]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "onboarding_tasks",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "status=in.(pending,in_progress)&due_date=lt.{{ $now.toISO() }}"
+      },
+      "id": "query-overdue",
+      "name": "Query Overdue Tasks",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [896, 688],
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-has-items",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-has-overdue",
+      "name": "Has Overdue Tasks?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1280, 688]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "profiles",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "select=id,email,full_name,manager_id"
+      },
+      "id": "query-users",
+      "name": "Enrich with User Data",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1664, 688],
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const tasks = $('Query Overdue Tasks').all();\nconst users = $input.all();\n\n// Build user lookup\nconst userMap = {};\nfor (const u of users) {\n  userMap[u.json.id] = u.json;\n}\n\nconst reminders = [];\nconst escalations = [];\n\nfor (const item of tasks) {\n  const task = item.json;\n  const dueDate = new Date(task.due_date);\n  const now = new Date();\n  const overdueDays = Math.ceil((now.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));\n\n  const employee = userMap[task.user_id] || {};\n  const assignee = task.assigned_to_user_id ? (userMap[task.assigned_to_user_id] || {}) : employee;\n  const manager = employee.manager_id ? (userMap[employee.manager_id] || {}) : null;\n\n  const enriched = {\n    ...task,\n    overdueDays,\n    employeeName: employee.full_name || 'Unknown',\n    employeeEmail: employee.email || '',\n    assigneeName: assignee.full_name || task.assigned_to || 'Unknown',\n    assigneeEmail: assignee.email || employee.email || '',\n    managerName: manager ? manager.full_name : 'N/A',\n    managerEmail: manager ? manager.email : '',\n    dueDateFormatted: dueDate.toLocaleDateString('en-US', {\n      year: 'numeric', month: 'long', day: 'numeric'\n    })\n  };\n\n  if (overdueDays > 7) {\n    escalations.push({ json: { ...enriched, severity: 'escalation' } });\n  } else {\n    reminders.push({ json: { ...enriched, severity: 'reminder' } });\n  }\n}\n\n// Return two outputs: [reminders, escalations]\nreturn [reminders, escalations];"
+      },
+      "id": "calculate-severity",
+      "name": "Calculate Overdue Severity",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2048, 688],
+      "outputs": ["main", "main"]
+    },
+    {
+      "parameters": {
+        "jsCode": "const tasks = $input.all();\nif (tasks.length === 0) return [];\n\n// Group by assignee for a single reminder email\nconst byAssignee = {};\nfor (const item of tasks) {\n  const t = item.json;\n  const key = t.assigneeEmail;\n  if (!byAssignee[key]) {\n    byAssignee[key] = { assigneeName: t.assigneeName, email: t.assigneeEmail, tasks: [] };\n  }\n  byAssignee[key].tasks.push(t);\n}\n\nconst results = [];\nfor (const [email, data] of Object.entries(byAssignee)) {\n  const taskRows = data.tasks.map(t => `\n    <tr>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; font-weight: 500;\">${t.task_name}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb;\">${t.category || 'General'}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb;\">${t.employeeName}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb;\">${t.dueDateFormatted}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; color: #d97706; font-weight: 600;\">${t.overdueDays} days</td>\n    </tr>\n  `).join('');\n\n  const html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 700px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #d97706; padding: 20px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0;\">Onboarding Task Reminder</h2>\n    <p style=\"color: #fef3c7; margin: 8px 0 0 0; font-size: 14px;\">You have ${data.tasks.length} overdue task(s)</p>\n  </div>\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px;\">Hi ${data.assigneeName},</p>\n    <p style=\"font-size: 15px; line-height: 1.6;\">The following onboarding tasks are past their due date. Please complete them as soon as possible to avoid escalation.</p>\n    <table style=\"width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;\">\n      <thead>\n        <tr style=\"background-color: #f9fafb;\">\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Task</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Category</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">New Hire</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Due Date</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Overdue</th>\n        </tr>\n      </thead>\n      <tbody>${taskRows}</tbody>\n    </table>\n    <a href=\"https://medhub.nuworld.cloud/onboarding\" style=\"display: inline-block; background-color: #d97706; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">View Tasks in Dashboard</a>\n  </div>\n</div>`;\n\n  results.push({\n    json: {\n      email: data.email,\n      subject: `Onboarding Task Reminder: ${data.tasks.length} task(s) overdue`,\n      html,\n      taskCount: data.tasks.length\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "build-reminder-email",
+      "name": "Build Reminder Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2432, 592]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "send-reminder",
+      "name": "Send Reminder Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2816, 592],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tCYYx4PwABym10iz",
+          "name": "pm@cwc Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const tasks = $input.all();\nif (tasks.length === 0) return [];\n\n// Group by manager for escalation emails\nconst byManager = {};\nfor (const item of tasks) {\n  const t = item.json;\n  const key = t.managerEmail || 'hr@medhub.nuworld.cloud';\n  if (!byManager[key]) {\n    byManager[key] = { managerName: t.managerName, email: key, tasks: [] };\n  }\n  byManager[key].tasks.push(t);\n}\n\nconst results = [];\nfor (const [email, data] of Object.entries(byManager)) {\n  const taskRows = data.tasks.map(t => `\n    <tr>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; font-weight: 500;\">${t.task_name}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb;\">${t.employeeName}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb;\">${t.assigneeName}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb;\">${t.dueDateFormatted}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; color: #dc2626; font-weight: 700;\">${t.overdueDays} days</td>\n    </tr>\n  `).join('');\n\n  const uniqueEmployees = [...new Set(data.tasks.map(t => t.employeeName))];\n\n  const html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 700px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #dc2626; padding: 20px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0;\">ESCALATION: Onboarding Tasks Blocked</h2>\n    <p style=\"color: #fecaca; margin: 8px 0 0 0; font-size: 14px;\">${data.tasks.length} task(s) overdue by 7+ days</p>\n  </div>\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px;\">Hi ${data.managerName || 'Manager'},</p>\n    <p style=\"font-size: 15px; line-height: 1.6;\">The following onboarding tasks for your team have been overdue for <strong>more than 7 days</strong> and require your immediate attention. Affected new hire(s): <strong>${uniqueEmployees.join(', ')}</strong>.</p>\n\n    <div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 16px; margin: 16px 0; border-radius: 4px;\">\n      <strong style=\"color: #991b1b;\">Action Required:</strong> These delays may impact patient care readiness and compliance deadlines.\n    </div>\n\n    <table style=\"width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;\">\n      <thead>\n        <tr style=\"background-color: #f9fafb;\">\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Task</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">New Hire</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Assigned To</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Due Date</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Overdue</th>\n        </tr>\n      </thead>\n      <tbody>${taskRows}</tbody>\n    </table>\n    <a href=\"https://medhub.nuworld.cloud/manager-dashboard\" style=\"display: inline-block; background-color: #dc2626; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">View Manager Dashboard</a>\n  </div>\n</div>`;\n\n  results.push({\n    json: {\n      email: data.email,\n      subject: `[ESCALATION] ${uniqueEmployees.join(', ')} onboarding blocked - ${data.tasks.length} tasks overdue 7+ days`,\n      html,\n      taskCount: data.tasks.length,\n      taskIds: data.tasks.map(t => t.id)\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "build-escalation-email",
+      "name": "Build Escalation Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2432, 784]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "ccList": "hr@medhub.nuworld.cloud"
+        }
+      },
+      "id": "send-escalation",
+      "name": "Send Escalation Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2816, 784],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tCYYx4PwABym10iz",
+          "name": "pm@cwc Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "audit_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "onboarding_task_escalated"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "onboarding"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ JSON.stringify({ taskCount: $json.taskCount, taskIds: $json.taskIds }) }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "success"
+            }
+          ]
+        }
+      },
+      "id": "log-escalation",
+      "name": "Log Escalation",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [3200, 784],
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ONBOARDING TASK ESCALATION\n==============================\n\nRUNS: Daily at 9:00 AM\n\nPURPOSE:\nDetects overdue onboarding tasks and\nsends reminders or escalations.\n\nLOGIC:\n- Overdue 1-7 days: Reminder to assignee\n- Overdue 7+ days: Escalation to manager + HR\n\nCREDENTIALS:\n- Supabase (service_role key)\n- Gmail (OAuth2)\n\nTABLES:\n- onboarding_tasks (read)\n- profiles (read)\n- audit_logs (write)\n\nOUTPUTS:\n- Code node has 2 outputs:\n  Output 0: Reminders (1-7 days overdue)\n  Output 1: Escalations (7+ days overdue)",
+        "height": 560,
+        "width": 448,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [320, -100],
+      "id": "sticky-overview",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Daily 9am Check": {
+      "main": [
+        [
+          {
+            "node": "Query Overdue Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Overdue Tasks": {
+      "main": [
+        [
+          {
+            "node": "Has Overdue Tasks?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Overdue Tasks?": {
+      "main": [
+        [
+          {
+            "node": "Enrich with User Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich with User Data": {
+      "main": [
+        [
+          {
+            "node": "Calculate Overdue Severity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Overdue Severity": {
+      "main": [
+        [
+          {
+            "node": "Build Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Escalation Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Reminder Email": {
+      "main": [
+        [
+          {
+            "node": "Send Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Escalation Email": {
+      "main": [
+        [
+          {
+            "node": "Send Escalation Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Escalation Email": {
+      "main": [
+        [
+          {
+            "node": "Log Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "escalation-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "75f6d128398187580e8b935bb80ecb82a95e612882224cb540cd0dafb1967334"
+  },
+  "id": "onboarding-escalation-001",
+  "tags": [
+    {
+      "name": "healthcare",
+      "id": "healthcare-tag"
+    },
+    {
+      "name": "onboarding",
+      "id": "onboarding-tag"
+    }
+  ]
+}

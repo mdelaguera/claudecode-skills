@@ -1,0 +1,472 @@
+{
+  "name": "AnnMar Pipeline SLA Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "sla-01a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b5c",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 672]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_applications",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "status=not.in.(placed,rejected,withdrawn)"
+      },
+      "id": "sla-02b3c4d5-e6f7-4a8b-9c0d-1e2f3a4b5c6d",
+      "name": "Query Active Applications",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "sla-cond-has-applications",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt",
+                "name": "filter.operator.gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "sla-03c4d5e6-f7a8-4b9c-0d1e-2f3a4b5c6d7e",
+      "name": "Has Stale Applications?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [928, 672]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_candidate_profiles",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "sla-04d5e6f7-a8b9-4c0d-1e2f-3a4b5c6d7e8f",
+      "name": "Query Candidates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1312, 480],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_job_openings",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "sla-05e6f7a8-b9c0-4d1e-2f3a-4b5c6d7e8f90",
+      "name": "Query Jobs",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1312, 864],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate SLA breaches and categorize into reminders vs escalations\n// Output 0: Reminders (1-7 days overdue)\n// Output 1: Escalations (7+ days overdue)\n\nconst applications = $('Query Active Applications').all();\nconst candidates = $('Query Candidates').all();\nconst jobs = $('Query Jobs').all();\n\n// Build lookup maps\nconst candidateMap = {};\nfor (const c of candidates) {\n  candidateMap[c.json.id] = c.json;\n}\n\nconst jobMap = {};\nfor (const j of jobs) {\n  jobMap[j.json.id] = j.json;\n}\n\n// SLA thresholds in days per status\nconst slaThresholds = {\n  applied: 3,\n  screening: 5,\n  shortlisted: 5,\n  submitted_to_employer: 7,\n  employer_reviewing: 10,\n  interview_scheduled: 14\n};\n\nconst slaNextStatus = {\n  applied: 'Screen',\n  screening: 'Shortlist',\n  shortlisted: 'Submit to Employer',\n  submitted_to_employer: 'Employer Review',\n  employer_reviewing: 'Feedback / Decision',\n  interview_scheduled: 'Offer Decision'\n};\n\nconst today = new Date();\ntoday.setHours(0, 0, 0, 0);\n\nconst reminders = [];\nconst escalations = [];\n\nfor (const app of applications) {\n  const d = app.json;\n  const status = d.status;\n  const threshold = slaThresholds[status];\n\n  if (threshold === undefined) continue;\n\n  const updatedAt = new Date(d.updated_at);\n  updatedAt.setHours(0, 0, 0, 0);\n  const daysInStatus = Math.floor((today - updatedAt) / (1000 * 60 * 60 * 24));\n  const daysOverdue = daysInStatus - threshold;\n\n  if (daysOverdue <= 0) continue;\n\n  const candidate = candidateMap[d.candidate_id] || {};\n  const job = jobMap[d.job_id] || {};\n\n  const item = {\n    application_id: d.id,\n    candidate_id: d.candidate_id,\n    candidate_name: candidate.full_name || 'Unknown',\n    candidate_email: candidate.email || 'N/A',\n    job_id: d.job_id,\n    job_title: job.title || 'Unknown',\n    employer_id: job.employer_id || null,\n    status: status,\n    expected_action: slaNextStatus[status],\n    sla_days: threshold,\n    days_in_status: daysInStatus,\n    days_overdue: daysOverdue,\n    updated_at: d.updated_at,\n    applied_at: d.applied_at\n  };\n\n  if (daysOverdue >= 7) {\n    escalations.push(item);\n  } else {\n    reminders.push(item);\n  }\n}\n\n// Sort by days overdue descending\nreminders.sort((a, b) => b.days_overdue - a.days_overdue);\nescalations.sort((a, b) => b.days_overdue - a.days_overdue);\n\n// Return dual outputs\nconst output0 = reminders.length > 0\n  ? [{ json: { items: reminders, count: reminders.length, type: 'reminder' } }]\n  : [];\n\nconst output1 = escalations.length > 0\n  ? [{ json: { items: escalations, count: escalations.length, type: 'escalation' } }]\n  : [];\n\nreturn [output0, output1];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "sla-06f7a8b9-c0d1-4e2f-3a4b-5c6d7e8f9001",
+      "name": "Calculate SLA & Categorize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1696, 672],
+      "outputs": ["main", "main"]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build Reminder Email — amber header for 1-7 days overdue applications\nconst data = $input.first().json;\nconst items = data.items;\nconst count = data.count;\n\nconst statusLabels = {\n  applied: 'Applied',\n  screening: 'Screening',\n  shortlisted: 'Shortlisted',\n  submitted_to_employer: 'Submitted to Employer',\n  employer_reviewing: 'Employer Reviewing',\n  interview_scheduled: 'Interview Scheduled'\n};\n\n// Group by status\nconst grouped = {};\nfor (const item of items) {\n  const s = item.status;\n  if (!grouped[s]) grouped[s] = [];\n  grouped[s].push(item);\n}\n\nlet sectionsHTML = '';\nfor (const [status, group] of Object.entries(grouped)) {\n  const label = statusLabels[status] || status;\n  const sla = group[0].sla_days;\n\n  let rowsHTML = '';\n  for (const item of group) {\n    rowsHTML += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + item.candidate_name + '</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + item.job_title + '</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px; text-align: center;\">' + item.days_in_status + 'd</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px; text-align: center; color: #d97706; font-weight: 600;\">' + item.days_overdue + 'd overdue</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + item.expected_action + '</td>';\n    rowsHTML += '</tr>';\n  }\n\n  sectionsHTML += '<div style=\"margin-bottom: 24px;\">';\n  sectionsHTML += '<div style=\"background-color: #fffbeb; border-left: 4px solid #d97706; padding: 12px 16px; border-radius: 0 6px 6px 0; margin-bottom: 8px;\">';\n  sectionsHTML += '<h3 style=\"color: #92400e; margin: 0; font-size: 16px;\">' + label + ' \\u2014 SLA: ' + sla + ' days (' + group.length + ' overdue)</h3>';\n  sectionsHTML += '</div>';\n  sectionsHTML += '<table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">';\n  sectionsHTML += '<thead><tr style=\"background-color: #f8fafc;\">';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #64748b;\">Candidate</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #64748b;\">Job</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: center; font-weight: 600; color: #64748b;\">In Status</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: center; font-weight: 600; color: #64748b;\">Overdue</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #64748b;\">Action Needed</th>';\n  sectionsHTML += '</tr></thead>';\n  sectionsHTML += '<tbody>' + rowsHTML + '</tbody>';\n  sectionsHTML += '</table>';\n  sectionsHTML += '</div>';\n}\n\nconst emailHTML = '<div style=\"font-family: -apple-system, BlinkMacSystemFont, \\'Segoe UI\\', Roboto, \\'Helvetica Neue\\', Arial, sans-serif; max-width: 720px; margin: 0 auto; color: #1e293b; background-color: #ffffff;\">'\n  + '<div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 32px; border-radius: 8px 8px 0 0; text-align: center;\">'\n  + '<h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 24px; font-weight: 700;\">AnnMar Consulting</h1>'\n  + '<p style=\"color: #93c5fd; margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;\">Pipeline SLA Reminders</p>'\n  + '</div>'\n  + '<div style=\"padding: 32px;\">'\n  + '<div style=\"background-color: #fffbeb; border: 1px solid #fde68a; padding: 16px 20px; margin-bottom: 24px; border-radius: 6px;\">'\n  + '<p style=\"margin: 0; font-size: 16px; font-weight: 600; color: #92400e;\">'\n  + '\\u26a0\\ufe0f ' + count + ' application' + (count !== 1 ? 's' : '') + ' approaching SLA escalation threshold'\n  + '</p>'\n  + '<p style=\"margin: 6px 0 0 0; font-size: 13px; color: #a16207;\">These applications are 1\\u20136 days overdue. If not actioned within 7 days they will escalate.</p>'\n  + '</div>'\n  + sectionsHTML\n  + '<div style=\"margin-top: 32px; padding-top: 20px; border-top: 1px solid #e2e8f0; text-align: center;\">'\n  + '<a href=\"https://annmar.nuworld.cloud/dashboard/applications\" style=\"display: inline-block; background-color: #0f3460; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">Open Applications Dashboard</a>'\n  + '</div>'\n  + '</div>'\n  + '<div style=\"background-color: #f8fafc; padding: 16px 32px; border-radius: 0 0 8px 8px; border-top: 1px solid #e2e8f0; text-align: center;\">'\n  + '<p style=\"margin: 0; font-size: 12px; color: #94a3b8;\">AnnMar Consulting | Clinical Research Recruitment</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 12px; color: #94a3b8;\">Automated daily pipeline SLA monitor. Do not reply to this email.</p>'\n  + '</div>'\n  + '</div>';\n\nreturn {\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: 'AnnMar Pipeline SLA: ' + count + ' application' + (count !== 1 ? 's' : '') + ' need' + (count === 1 ? 's' : '') + ' attention',\n    html: emailHTML\n  }\n};"
+      },
+      "id": "sla-07a8b9c0-d1e2-4f3a-4b5c-6d7e8f900112",
+      "name": "Build Reminder Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2080, 480]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "sla-08b9c0d1-e2f3-4a4b-5c6d-7e8f90011223",
+      "name": "Send Reminder Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2464, 480],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build Escalation Email — red header for 7+ days overdue applications (critical)\nconst data = $input.first().json;\nconst items = data.items;\nconst count = data.count;\n\nconst statusLabels = {\n  applied: 'Applied',\n  screening: 'Screening',\n  shortlisted: 'Shortlisted',\n  submitted_to_employer: 'Submitted to Employer',\n  employer_reviewing: 'Employer Reviewing',\n  interview_scheduled: 'Interview Scheduled'\n};\n\n// Group by status\nconst grouped = {};\nfor (const item of items) {\n  const s = item.status;\n  if (!grouped[s]) grouped[s] = [];\n  grouped[s].push(item);\n}\n\nlet sectionsHTML = '';\nfor (const [status, group] of Object.entries(grouped)) {\n  const label = statusLabels[status] || status;\n  const sla = group[0].sla_days;\n\n  let rowsHTML = '';\n  for (const item of group) {\n    const severity = item.days_overdue >= 14 ? '#991b1b' : '#dc2626';\n    rowsHTML += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + item.candidate_name + '</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + item.job_title + '</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px; text-align: center;\">' + item.days_in_status + 'd</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px; text-align: center; color: ' + severity + '; font-weight: 700;\">' + item.days_overdue + 'd overdue</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + item.expected_action + '</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px; color: #94a3b8;\">' + item.updated_at.substring(0, 10) + '</td>';\n    rowsHTML += '</tr>';\n  }\n\n  sectionsHTML += '<div style=\"margin-bottom: 24px;\">';\n  sectionsHTML += '<div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 12px 16px; border-radius: 0 6px 6px 0; margin-bottom: 8px;\">';\n  sectionsHTML += '<h3 style=\"color: #991b1b; margin: 0; font-size: 16px;\">\\ud83d\\udea8 ' + label + ' \\u2014 SLA: ' + sla + ' days (' + group.length + ' critically overdue)</h3>';\n  sectionsHTML += '</div>';\n  sectionsHTML += '<table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">';\n  sectionsHTML += '<thead><tr style=\"background-color: #fef2f2;\">';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #991b1b;\">Candidate</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #991b1b;\">Job</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: center; font-weight: 600; color: #991b1b;\">In Status</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: center; font-weight: 600; color: #991b1b;\">Overdue</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #991b1b;\">Action Needed</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #991b1b;\">Last Updated</th>';\n  sectionsHTML += '</tr></thead>';\n  sectionsHTML += '<tbody>' + rowsHTML + '</tbody>';\n  sectionsHTML += '</table>';\n  sectionsHTML += '</div>';\n}\n\nconst emailHTML = '<div style=\"font-family: -apple-system, BlinkMacSystemFont, \\'Segoe UI\\', Roboto, \\'Helvetica Neue\\', Arial, sans-serif; max-width: 720px; margin: 0 auto; color: #1e293b; background-color: #ffffff;\">'\n  + '<div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 32px; border-radius: 8px 8px 0 0; text-align: center;\">'\n  + '<h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 24px; font-weight: 700;\">AnnMar Consulting</h1>'\n  + '<p style=\"color: #fca5a5; margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;\">PIPELINE SLA ESCALATION \\u2014 URGENT</p>'\n  + '</div>'\n  + '<div style=\"padding: 32px;\">'\n  + '<div style=\"background-color: #fef2f2; border: 1px solid #fecaca; padding: 16px 20px; margin-bottom: 24px; border-radius: 6px;\">'\n  + '<p style=\"margin: 0; font-size: 16px; font-weight: 600; color: #991b1b;\">'\n  + '\\ud83d\\udea8 ESCALATION: ' + count + ' application' + (count !== 1 ? 's' : '') + ' critically overdue (7+ days past SLA)'\n  + '</p>'\n  + '<p style=\"margin: 6px 0 0 0; font-size: 13px; color: #b91c1c;\">These applications have significantly exceeded their SLA thresholds. Immediate action is required to prevent candidate loss and maintain client relationships.</p>'\n  + '</div>'\n  + sectionsHTML\n  + '<div style=\"background-color: #fef2f2; border: 1px solid #fecaca; padding: 16px 20px; margin: 24px 0; border-radius: 6px;\">'\n  + '<p style=\"margin: 0; font-size: 14px; color: #991b1b;\"><strong>Risk Assessment:</strong> Stale applications in the pipeline risk candidate disengagement and reflect poorly on AnnMar\\'s commitment to timely, consultative service. Please prioritize these immediately.</p>'\n  + '</div>'\n  + '<div style=\"margin-top: 32px; padding-top: 20px; border-top: 1px solid #e2e8f0; text-align: center;\">'\n  + '<a href=\"https://annmar.nuworld.cloud/dashboard/applications\" style=\"display: inline-block; background-color: #dc2626; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">Review Escalated Applications Now</a>'\n  + '</div>'\n  + '</div>'\n  + '<div style=\"background-color: #f8fafc; padding: 16px 32px; border-radius: 0 0 8px 8px; border-top: 1px solid #e2e8f0; text-align: center;\">'\n  + '<p style=\"margin: 0; font-size: 12px; color: #94a3b8;\">AnnMar Consulting | Clinical Research Recruitment</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 12px; color: #94a3b8;\">Automated pipeline SLA escalation. Senior leadership CC\\'d on this alert.</p>'\n  + '</div>'\n  + '</div>';\n\nreturn {\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: '\\ud83d\\udea8 ESCALATION: ' + count + ' application' + (count !== 1 ? 's' : '') + ' critically overdue \\u2014 AnnMar Pipeline SLA',\n    html: emailHTML,\n    escalation_count: count,\n    escalated_items: items\n  }\n};"
+      },
+      "id": "sla-09c0d1e2-f3a4-4b5c-6d7e-8f9001122334",
+      "name": "Build Escalation Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2080, 864]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "ccList": "senior@annmarconsulting.com"
+        }
+      },
+      "id": "sla-10d1e2f3-a4b5-4c6d-7e8f-9001122334455",
+      "name": "Send Escalation Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2464, 864],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "pipeline_sla_escalation"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "system"
+            },
+            {
+              "fieldId": "metadata",
+              "fieldValue": "={{ JSON.stringify({ escalation_count: $json.escalation_count, escalated_application_ids: $json.escalated_items.map(i => i.application_id), statuses: [...new Set($json.escalated_items.map(i => i.status))], max_days_overdue: Math.max(...$json.escalated_items.map(i => i.days_overdue)), run_date: new Date().toISOString() }) }}"
+            }
+          ]
+        }
+      },
+      "id": "sla-11e2f3a4-b5c6-4d7e-8f90-0112233445566",
+      "name": "Log Escalation",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2848, 864],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "sla-12f3a4b5-c6d7-4e8f-9001-122334455667",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [160, 1200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const error = $input.first().json;\n\nconst errorDetails = {\n  workflow: 'AnnMar Pipeline SLA Monitor',\n  errorMessage: error.execution?.error?.message || 'Unknown error',\n  errorNode: error.execution?.lastNodeExecuted || 'Unknown node',\n  executionId: error.execution?.id || 'N/A',\n  timestamp: new Date().toISOString(),\n  executionUrl: error.execution?.url || 'N/A'\n};\n\nconst errorHTML = '<div style=\"font-family: -apple-system, BlinkMacSystemFont, \\'Segoe UI\\', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;\">'\n  + '<div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 20px; margin-bottom: 20px; border-radius: 0 6px 6px 0;\">'\n  + '<h2 style=\"color: #991b1b; margin: 0 0 12px 0;\">Workflow Error: ' + errorDetails.workflow + '</h2>'\n  + '<p style=\"margin: 0; font-size: 14px; color: #7f1d1d;\">An error occurred during the daily pipeline SLA monitoring run.</p>'\n  + '</div>'\n  + '<table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b; width: 140px;\">Failed Node</td>'\n  + '<td style=\"padding: 10px 12px;\">' + errorDetails.errorNode + '</td>'\n  + '</tr>'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Error</td>'\n  + '<td style=\"padding: 10px 12px; color: #dc2626;\">' + errorDetails.errorMessage + '</td>'\n  + '</tr>'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution ID</td>'\n  + '<td style=\"padding: 10px 12px;\">' + errorDetails.executionId + '</td>'\n  + '</tr>'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Timestamp</td>'\n  + '<td style=\"padding: 10px 12px;\">' + errorDetails.timestamp + '</td>'\n  + '</tr>'\n  + '<tr>'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution URL</td>'\n  + '<td style=\"padding: 10px 12px;\"><a href=\"' + errorDetails.executionUrl + '\" style=\"color: #2563eb;\">' + errorDetails.executionUrl + '</a></td>'\n  + '</tr>'\n  + '</table>'\n  + '<div style=\"margin-top: 20px; padding: 16px; background-color: #f8fafc; border-radius: 6px;\">'\n  + '<p style=\"margin: 0; font-size: 13px; color: #94a3b8;\">This is an automated error alert from AnnMar Consulting n8n workflows. Please investigate and resolve the issue promptly.</p>'\n  + '</div>'\n  + '</div>';\n\nreturn {\n  json: {\n    subject: '[ERROR] AnnMar Pipeline SLA Monitor \\u2014 ' + errorDetails.errorNode,\n    html: errorHTML\n  }\n};"
+      },
+      "id": "sla-13a4b5c6-d7e8-4f90-0112-233445566778",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [544, 1200]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "sla-14b5c6d7-e8f9-4001-1223-344556677889",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [928, 1200],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR PIPELINE SLA MONITOR\n===================================\n\nPurpose: Runs daily at 9:00 AM to detect stale\napplications in the recruitment pipeline and\nsend reminders or escalations based on SLA\nthresholds per pipeline stage.\n\nSLA THRESHOLDS (days to advance):\n  applied:                 3 days to screen\n  screening:               5 days to shortlist\n  shortlisted:             5 days to submit\n  submitted_to_employer:   7 days for review\n  employer_reviewing:     10 days for feedback\n  interview_scheduled:    14 days for offer\n\nDUAL OUTPUT PATTERN:\n  Output 0: Reminders (1-6 days overdue)\n    Amber email to admin\n  Output 1: Escalations (7+ days overdue)\n    Red email to admin + CC senior leadership\n\nSETUP CHECKLIST:\n[ ] Supabase credentials (service_role key)\n[ ] Gmail OAuth2 credentials connected\n[ ] Replace senior@annmarconsulting.com CC\n[ ] Activate the Schedule Trigger\n\nREQUIRED CREDENTIALS:\n  Supabase: service_role key (NOT anon key)\n  Gmail: OAuth2 for reminder + escalation emails\n\nWORKFLOW: 11 Main Nodes + 3 Error Nodes\n1. Schedule (9 AM) -> 2. Query Applications\n3. Has Stale? -> 4a. Query Candidates\n                  4b. Query Jobs\n5. Calculate SLA & Categorize (dual output)\n6. Build Reminder Email -> 7. Send Reminder\n8. Build Escalation Email -> 9. Send Escalation\n10. Log Escalation (activity_log)\n\nERROR CHAIN:\n11. Error Trigger -> 12. Format Error -> 13. Send Alert",
+        "height": 880,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-640, 0],
+      "id": "sla-sticky-01-overview"
+    },
+    {
+      "parameters": {
+        "content": "## SCHEDULE + QUERY + IF CHECK\n===============================\n\nSCHEDULE TRIGGER (Node 1):\n  Type: Cron Expression\n  Expression: 0 9 * * *\n  Runs: Daily at 9:00 AM\n  When activated, fires automatically\n\nQUERY ACTIVE APPLICATIONS (Node 2):\n  Table: annmar_recr_applications\n  Operation: Get All\n  Return All: true\n  Filter: status NOT IN (placed, rejected,\n    withdrawn)\n  Returns only applications still in\n  the active pipeline\n\nHAS STALE APPLICATIONS? (Node 3):\n  IF node checks if any results returned\n  TRUE: Continue to candidate/job queries\n  FALSE: End workflow (nothing stale)\n\nTROUBLESHOOTING:\n  No applications? Check status values in DB\n  Permission denied? Use service_role key\n  Empty results? All apps may be terminal",
+        "height": 560,
+        "width": 432,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [48, 0],
+      "id": "sla-sticky-02-schedule"
+    },
+    {
+      "parameters": {
+        "content": "## SLA CALCULATION + DUAL OUTPUT\n=================================\n\nQUERY CANDIDATES (Node 4a):\n  Fetches all candidate profiles for\n  name/email lookups in the SLA report.\n\nQUERY JOBS (Node 4b):\n  Fetches all job openings for title\n  lookups and employer cross-reference.\n\nCALCULATE SLA & CATEGORIZE (Node 5):\n  Type: JavaScript Code (2 outputs)\n  Input: Applications + Candidates + Jobs\n  Logic:\n    1. Build lookup maps for candidates/jobs\n    2. For each application, calculate days\n       in current status vs SLA threshold\n    3. If overdue 1-6 days -> Output 0\n    4. If overdue 7+ days -> Output 1\n  Output 0: Reminders array\n  Output 1: Escalations array\n\n  Both outputs include: candidate name,\n  job title, days in status, days overdue,\n  expected next action.",
+        "height": 560,
+        "width": 432,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1200, 0],
+      "id": "sla-sticky-03-sla-logic"
+    },
+    {
+      "parameters": {
+        "content": "## REMINDER + ESCALATION EMAILS\n================================\n\nBUILD REMINDER EMAIL (Node 6):\n  Amber-themed (#d97706) email\n  Groups overdue apps by pipeline stage\n  Shows: candidate, job, days in status,\n  days overdue, action needed\n  Sent to: admin@annmarconsulting.com\n  Tone: professional advisory\n\nSEND REMINDER (Node 7):\n  Gmail sends amber digest to admin\n\nBUILD ESCALATION EMAIL (Node 8):\n  Red-themed (#dc2626) critical email\n  Groups by stage with severity colors\n  Includes risk assessment callout\n  Additional \"Last Updated\" column\n  Sent to: admin@annmarconsulting.com\n  CC: senior@annmarconsulting.com\n  Tone: urgent, action-required\n\nSEND ESCALATION (Node 9):\n  Gmail sends red digest + CC senior\n\nLOG ESCALATION (Node 10):\n  Table: annmar_recr_activity_log\n  action: pipeline_sla_escalation\n  metadata: counts, app IDs, statuses,\n  max overdue days, run timestamp",
+        "height": 620,
+        "width": 432,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1968, 0],
+      "id": "sla-sticky-04-emails"
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n=================\n\nPURPOSE: Catches any workflow failures\nand sends an alert email to admin.\n\nERROR TRIGGER (Node 11):\n  Activates on any node failure\n\nFORMAT ERROR (Node 12):\n  Extracts: workflow name, error message,\n  failed node, execution ID, timestamp\n  Generates error report HTML\n\nSEND ALERT (Node 13):\n  Emails error report to\n  admin@annmarconsulting.com\n\nCOMMON ERRORS:\n  Permission denied = wrong Supabase key\n  No applications = empty table (not error)\n  Gmail 401 = reconnect OAuth2 credentials\n  Schedule not firing = activate workflow",
+        "height": 480,
+        "width": 400,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [48, 880],
+      "id": "sla-sticky-05-error"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Query Active Applications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Active Applications": {
+      "main": [
+        [
+          {
+            "node": "Has Stale Applications?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Stale Applications?": {
+      "main": [
+        [
+          {
+            "node": "Query Candidates",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Query Candidates": {
+      "main": [
+        [
+          {
+            "node": "Calculate SLA & Categorize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Jobs": {
+      "main": [
+        [
+          {
+            "node": "Calculate SLA & Categorize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate SLA & Categorize": {
+      "main": [
+        [
+          {
+            "node": "Build Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Escalation Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Reminder Email": {
+      "main": [
+        [
+          {
+            "node": "Send Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Escalation Email": {
+      "main": [
+        [
+          {
+            "node": "Send Escalation Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Escalation Email": {
+      "main": [
+        [
+          {
+            "node": "Log Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Pipeline SLA",
+      "id": "annmar-tag-011"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-07T00:00:00.000Z",
+  "versionId": "annmar-pipeline-sla-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  }
+}

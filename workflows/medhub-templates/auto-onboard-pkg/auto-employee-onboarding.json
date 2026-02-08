@@ -1,0 +1,475 @@
+{
+  "name": "MedStaff - Onboarding Task Generation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-employee",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "New Employee Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        512,
+        368
+      ],
+      "webhookId": "medstaff-onboarding"
+    },
+    {
+      "parameters": {
+        "jsCode": "const userData = $('Create user').first().json;\nconst templates = $input.all();\nconst results = [];\n\nconst hireDate = new Date(userData.start_date);\nconst userId = userData.id;\n\nfor (const template of templates) {\n  const dueDate = new Date(hireDate);\n  dueDate.setDate(dueDate.getDate() + template.json.dueInDays);\n  \n  // Determine assignee\n  let assignedToUserId = null;\n  if (template.json.assignedTo === 'EMPLOYEE') {\n    assignedToUserId = userId;\n  } else if (template.json.assignedTo === 'MANAGER' && userData.manager_id) {\n    assignedToUserId = userData.manager_id;\n  }\n  \n  results.push({\n    json: {\n      user_id: userId,\n      task_name: template.json.taskName,\n      description: template.json.description,\n      assigned_to: template.json.assignedTo,\n      assigned_to_user_id: assignedToUserId,\n      due_date: dueDate.toISOString(),\n      category: template.json.category,\n      priority: template.json.priority,\n      status: 'PENDING'\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "generate-tasks",
+      "name": "Generate Tasks with Due Dates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1664,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "onboarding_tasks",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "user_id",
+              "fieldValue": "={{ $json.user_id }}"
+            },
+            {
+              "fieldId": "task_name",
+              "fieldValue": "={{ $json.task_name }}"
+            },
+            {
+              "fieldId": "description",
+              "fieldValue": "={{ $json.description }}"
+            },
+            {
+              "fieldId": "assigned_to",
+              "fieldValue": "={{ $json.assigned_to }}"
+            },
+            {
+              "fieldId": "assigned_to_user_id",
+              "fieldValue": "={{ $json.assigned_to_user_id }}"
+            },
+            {
+              "fieldId": "due_date",
+              "fieldValue": "={{ $json.due_date }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "={{ $json.category }}"
+            },
+            {
+              "fieldId": "priority",
+              "fieldValue": "={{ $json.priority }}"
+            }
+          ]
+        }
+      },
+      "id": "create-tasks",
+      "name": "Create Onboarding Tasks",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2048,
+        368
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "ccList": "michael@nuworldagency.com, pierre@nlcfirm.com"
+        }
+      },
+      "id": "welcome-email",
+      "name": "Send Welcome Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3200,
+        368
+      ],
+      "webhookId": "dd2970b8-a41f-4155-9a3d-6a483ae962f2",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tCYYx4PwABym10iz",
+          "name": "pm@cwc Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "profiles",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "full_name",
+              "fieldValue": "={{ $json.body.name }}"
+            },
+            {
+              "fieldId": "email",
+              "fieldValue": "={{ $json.body.email }}"
+            },
+            {
+              "fieldId": "role",
+              "fieldValue": "={{ $json.body.role }}"
+            },
+            {
+              "fieldId": "department",
+              "fieldValue": "={{ $json.body.department }}"
+            },
+            {
+              "fieldId": "title",
+              "fieldValue": "={{ $json.body.position }}"
+            },
+            {
+              "fieldId": "date_of_birth",
+              "fieldValue": "={{ $json.body.dateOfBirth }}"
+            },
+            {
+              "fieldId": "start_date",
+              "fieldValue": "={{ $json.body.hireDate }}"
+            },
+            {
+              "fieldId": "phone",
+              "fieldValue": "={{ $json.body.phone }}"
+            },
+            {
+              "fieldId": "address",
+              "fieldValue": "={{ $json.body.address }}"
+            },
+            {
+              "fieldId": "emergency_contact",
+              "fieldValue": "={{ $json.body.emergencyContact }}"
+            },
+            {
+              "fieldId": "emergency_phone",
+              "fieldValue": "={{ $json.body.emergencyPhone }}"
+            },
+            {
+              "fieldId": "updated_at",
+              "fieldValue": "={{ $now }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        928,
+        368
+      ],
+      "id": "fd4367c1-12a2-40c1-bdec-9c2a204663ed",
+      "name": "Create user",
+      "alwaysOutputData": false,
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "useCustomSchema": true,
+        "operation": "getAll",
+        "tableId": "onboarding_task_templates",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1296,
+        368
+      ],
+      "id": "2b139bd2-5cf1-4738-a0ce-cebc46cbcac1",
+      "name": "query onboarding tasks",
+      "credentials": {
+        "supabaseApi": {
+          "id": "1BZbEdKGbts9kwbl",
+          "name": "zirtually Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "include": "allFieldsExcept",
+        "fieldsToExclude": "id, user_id, assigned_to_user_id, completed_date, notes, created_at, updated_at",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        2432,
+        368
+      ],
+      "id": "9227c8a4-9bb6-4256-8152-48dab470d22f",
+      "name": "Aggregate"
+    },
+    {
+      "parameters": {
+        "jsCode": "const userData = $('Create user').item.json;\nconst tasks = $input.item.json.data;\n\n// Filter and get top 4 critical tasks\nconst criticalTasks = tasks\n  .filter(t => t.priority === 'CRITICAL')\n  .slice(0, 4);\n\n// Generate task HTML\nconst taskHTML = criticalTasks.map(task => {\n  const dueDate = new Date(task.due_date).toLocaleDateString();\n  return `\n    <div style=\"border-left: 3px solid #dc2626; padding: 12px; margin-bottom: 12px; background-color: white; border-radius: 4px;\">\n      <div style=\"margin-bottom: 4px;\">\n        <span style=\"background-color: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; text-transform: uppercase;\">${task.priority}</span>\n        <span style=\"margin-left: 8px; color: #6b7280; font-size: 12px;\">${task.category}</span>\n      </div>\n      <h4 style=\"margin: 8px 0 4px 0; color: #1f2937; font-size: 15px;\">${task.task_name}</h4>\n      <p style=\"margin: 0; color: #6b7280; font-size: 13px;\">${task.description || ''}</p>\n      <p style=\"margin: 4px 0 0 0; color: #9ca3af; font-size: 12px;\">📅 Due: ${dueDate}</p>\n    </div>\n  `;\n}).join('');\n\nconst remainingTasks = tasks.length - 4;\n\n// Complete email HTML\nconst emailHTML = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <h2 style=\"color: #1f2937; margin-bottom: 24px;\">Welcome to the Team!</h2>\n  \n  <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">Dear ${userData.full_name},</p>\n\n  <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">\n    We're excited to have you join our team as a <strong>${userData.title}</strong> in the <strong>${userData.department}</strong> department!\n  </p>\n\n  <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 24px;\">\n    <strong>Your Start Date:</strong> ${userData.start_date}\n  </p>\n\n  <div style=\"background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 20px; margin: 24px 0; border-radius: 4px;\">\n    <h3 style=\"color: #1e40af; margin-top: 0; margin-bottom: 12px;\">🔐 Access Your Dashboard</h3>\n    <p style=\"margin-bottom: 12px; line-height: 1.6;\">Your account has been created! To get started:</p>\n    <ol style=\"margin: 12px 0; padding-left: 20px; line-height: 1.8;\">\n      <li>Go to <a href=\"https://medhub.nuworld.cloud/sign-in\" style=\"color: #3b82f6; font-weight: 600; text-decoration: none;\">medhub.nuworld.cloud/sign-in</a></li>\n      <li>Enter your email: <strong>${userData.email}</strong></li>\n      <li>Click \"Send Magic Link\"</li>\n      <li>Check your email and click the sign-in link</li>\n    </ol>\n    <p style=\"margin: 12px 0; padding: 12px; background-color: #dbeafe; border-radius: 4px; font-size: 14px;\">\n      <strong>💡 No password needed!</strong> We use secure magic links for authentication.\n    </p>\n  </div>\n\n  <h3 style=\"color: #1f2937; margin-top: 32px; margin-bottom: 16px;\">📋 Your Onboarding Checklist</h3>\n  <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">\n    We've created <strong>${tasks.length} personalized tasks</strong> to help you get started. Here are your top priority tasks:\n  </p>\n\n  <div style=\"background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin: 16px 0;\">\n    ${taskHTML}\n    \n    <div style=\"text-align: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid #e5e7eb;\">\n      <p style=\"margin: 0 0 12px 0; color: #6b7280; font-size: 14px;\">\n        + ${remainingTasks} more tasks\n      </p>\n      <a href=\"https://medhub.nuworld.cloud/dashboard\" style=\"display: inline-block; background-color: #3b82f6; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">\n        View All Tasks in Dashboard →\n      </a>\n    </div>\n  </div>\n\n  <h3 style=\"color: #1f2937; margin-top: 32px; margin-bottom: 16px;\">🚀 Next Steps</h3>\n  <ol style=\"font-size: 16px; line-height: 1.8; margin-bottom: 24px; padding-left: 20px;\">\n    <li>Sign in to your dashboard using the magic link</li>\n    <li>Review your complete onboarding checklist</li>\n    <li>Complete the critical tasks before your start date</li>\n    <li>Reach out to your manager or HR team with any questions</li>\n  </ol>\n\n  <div style=\"margin-top: 32px; padding-top: 24px; border-top: 1px solid #e5e7eb;\">\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 8px;\">\n      If you have any questions or need assistance, please don't hesitate to reach out to your manager or the HR team.\n    </p>\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">\n      We look forward to working with you!\n    </p>\n    <p style=\"font-size: 16px; line-height: 1.6; margin: 0;\">\n      Best regards,<br>\n      <strong>The MedStaff Connect Team</strong>\n    </p>\n  </div>\n</div>\n`;\n\nreturn {\n  json: {\n    email: userData.email,\n    subject: 'Welcome to MedStaff Connect!',\n    html: emailHTML,\n    taskCount: tasks.length\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2816,
+        368
+      ],
+      "id": "66cee917-2743-498f-8637-47f80d6d86ec",
+      "name": "prepare html email"
+    },
+    {
+      "parameters": {
+        "content": "## 🚀 EMPLOYEE ONBOARDING WORKFLOW\n================================\n\n⚙️ SETUP CHECKLIST:\n□ Supabase credentials configured (service_role key)\n□ Gmail credentials connected\n□ Task templates seeded (18 templates)\n□ Database defaults set (ID & timestamps)\n□ Webhook activated\n\n🔑 REQUIRED CREDENTIALS:\n• Supabase: service_role key (NOT anon key!)\n• Gmail: OAuth2 or Service Account\n\n📊 WORKFLOW: 8 Nodes\n1. Webhook → 2. Create User → 3. Query Templates\n4. Generate Tasks → 5. Create Tasks → 6. Aggregate\n7. Prepare HTML → 8. Send Email\n\n⚠️ COMMON ISSUES:\n• \"Permission denied\" = Wrong API key (use service_role)\n• \"null value in id\" = Run fix-id-defaults.sql\n• \"null value in updatedAt\" = Run fix-timestamp-defaults.sql\n• 18 emails sent = Missing Aggregate node\n\n📧 SUPPORT: See workflow-package-guide.md",
+        "height": 544,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        -176
+      ],
+      "id": "9029dadf-15b3-40e2-9ea4-8b88d5c5e151",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## 📥 NEW EMPLOYEE WEBHOOK\n=======================\n\nPURPOSE: Receives form data\n\nSETTINGS:\n• HTTP Method: POST\n• Path: new-employee\n• Response: When Last Node Finishes\n\nREQUIRED FIELDS:\n• userId (unique ID)\n• name\n• email\n• role (ADMIN/PROVIDER/STAFF)\n• department\n• position\n• hireDate (YYYY-MM-DD)\n\nOPTIONAL FIELDS:\n• dateOfBirth, phone, address\n• city, state, zip\n• emergencyContact, emergencyPhone\n\nTEST: Click \"Listen for Test Event\"\nURL: Copy webhook URL for your form",
+        "height": 848,
+        "width": 432,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        352,
+        -304
+      ],
+      "id": "d417211b-0f5c-4819-ac3b-81f1458397a3",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## 👤 CREATE USER\n==============\n\nPURPOSE: Insert user into database\n\nCREDENTIALS: Supabase (service_role)\n\nSETTINGS:\n• Resource: Row\n• Operation: Create\n• Table: users\n• Data: Define Below for Each Column\n\nIMPORTANT:\n❌ DO NOT include: id, createdAt, updatedAt\n❌ DO NOT include: managerId (causes FK error)\n✅ Include all form fields\n\nFIELDS TO MAP:\nid → {{ $json.body.userId }}\nemail → {{ $json.body.email }}\nname → {{ $json.body.name }}\nrole → {{ $json.body.role }}\ndepartment → {{ $json.body.department }}\nposition → {{ $json.body.position }}\nhireDate → {{ $json.body.hireDate }}\n(+ all contact fields)",
+        "height": 848,
+        "width": 352,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        800,
+        -304
+      ],
+      "id": "498d9c48-c91f-45e7-b7a5-5abb6e8fcb63",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## 📋 QUERY ONBOARDING TASK TEMPLATES\n===================================\n\nPURPOSE: Fetch all task templates\n\nCREDENTIALS: Supabase (service_role)\n\nSETTINGS:\n• Resource: Row\n• Operation: Get All\n• Table: onboarding_task_templates\n• Return All: true\n\nNO FILTERS NEEDED\n\nOUTPUT: 18 task templates\n(HR, IT, Compliance, Training)\n\nTROUBLESHOOTING:\n• No output? Run seed-task-templates.sql\n• Check table has 18 rows in Supabase",
+        "height": 848,
+        "width": 352,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1168,
+        -304
+      ],
+      "id": "9fda88fd-7986-4038-aa92-047c5cbc71f2",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## ⚙️ GENERATE TASKS WITH DUE DATES\n=================================\n\nPURPOSE: Calculate due dates for tasks\n\nTYPE: Code (JavaScript)\nMODE: Run Once for All Items\n\nWHAT IT DOES:\n• Gets user data from Create User node\n• Gets templates from previous node\n• Calculates due dates (hireDate + dueInDays)\n• Assigns tasks to employee/manager/HR/IT\n• Outputs 18 task objects\n\nKEY VARIABLES:\n• userData = $('Create user').item.json\n• templates = $input.all()\n• dueDate = hireDate + template.dueInDays\n\nOUTPUT: Array of 18 tasks with:\nuserId, taskName, description, assignedTo,\ndueDate, status, category, priority",
+        "height": 848,
+        "width": 368,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1536,
+        -304
+      ],
+      "id": "67e2e36b-4a9d-4230-872f-a69b87bf84fc",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "## ✅ CREATE ONBOARDING TASKS\n==========================\n\nPURPOSE: Insert tasks into database\n\nCREDENTIALS: Supabase (service_role)\n\nSETTINGS:\n• Resource: Row\n• Operation: Create\n• Table: onboarding_tasks\n• Data: Define Below for Each Column\n\nFIELDS TO MAP:\nuserId → {{ $json.userId }}\ntaskName → {{ $json.taskName }}\ndescription → {{ $json.description }}\nassignedTo → {{ $json.assignedTo }}\nassignedToUserId → {{ $json.assignedToUserId }}\ndueDate → {{ $json.dueDate }}\nstatus → {{ $json.status }}\ncategory → {{ $json.category }}\npriority → {{ $json.priority }}\n\nIMPORTANT:\n❌ DO NOT include: id, createdAt, updatedAt\n❌ DO NOT include: completedDate, notes\n\nOUTPUT: 18 created tasks",
+        "height": 848,
+        "width": 368,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        -304
+      ],
+      "id": "84828848-ece5-411a-becf-c5136a22b835",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "content": "## 📦 AGGREGATE TASKS\n==================\n\nPURPOSE: Combine 18 tasks into 1 item\n(Prevents 18 duplicate emails!)\n\nTYPE: Item Lists\n\nSETTINGS:\n• Operation: Aggregate Items\n• Aggregate: All Items Data (Into a List)\n• Put Output in Field: data\n\nWHY NEEDED:\nWithout this, the email node executes\n18 times (once per task).\n\nWith this, email node executes once\nwith all tasks in $json.data array.\n\nOUTPUT: Single item with:\n{ data: [task1, task2, ... task18] }",
+        "height": 848,
+        "width": 352,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2304,
+        -304
+      ],
+      "id": "858dfb94-5d8c-43b5-9026-524b7531c91c",
+      "name": "Sticky Note6"
+    },
+    {
+      "parameters": {
+        "content": "## 🎨 PREPARE EMAIL HTML\n=====================\n\nPURPOSE: Generate dynamic email HTML\n\nTYPE: Code (JavaScript)\nMODE: Run Once for All Items\n\nWHAT IT DOES:\n• Gets user data from Create User\n• Gets aggregated tasks from previous node\n• Filters top 4 CRITICAL tasks\n• Formats dates as MM-DD-YYYY\n• Generates beautiful HTML email\n\nKEY FUNCTIONS:\n• formatDate() - Formats as MM-DD-YYYY\n• taskHTML - Loops through top 4 tasks\n• emailHTML - Complete email template\n\nOUTPUT:\n{\n  email: user email,\n  subject: \"Welcome to MedStaff Connect!\",\n  html: complete HTML string,\n  taskCount: 18\n}\n\nCUSTOMIZE:\n• Change .slice(0, 4) to show more/less tasks\n• Edit emailHTML template for branding",
+        "height": 848,
+        "width": 400,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2672,
+        -304
+      ],
+      "id": "fb1bdb5a-80a7-4d22-874b-6f4fb7152f8e",
+      "name": "Sticky Note7"
+    },
+    {
+      "parameters": {
+        "content": "## 📧 SEND WELCOME EMAIL\n=====================\n\nPURPOSE: Send email to new employee\n\nCREDENTIALS: Gmail (OAuth2)\n\nSETTINGS:\n• Resource: Message\n• Operation: Send\n\nFIELDS:\nTo → {{ $json.email }}\nSubject → {{ $json.subject }}\nMessage (HTML) → {{ $json.html }}\nCC → michael@nuworldagency.com (optional)\n\nIMPORTANT:\n• Email uses pre-generated HTML from Node 7\n• Shows top 4 CRITICAL tasks\n• Includes sign-in instructions\n• Links to dashboard\n\nTROUBLESHOOTING:\n• No email? Check spam folder\n• Check Gmail credentials connected\n• Verify email address in test data",
+        "height": 848,
+        "width": 352,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3088,
+        -304
+      ],
+      "id": "7f9b6944-9dc0-47a4-875a-6cd0eb1c32ab",
+      "name": "Sticky Note8"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "New Employee Webhook": {
+      "main": [
+        [
+          {
+            "node": "Create user",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Tasks with Due Dates": {
+      "main": [
+        [
+          {
+            "node": "Create Onboarding Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Onboarding Tasks": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create user": {
+      "main": [
+        [
+          {
+            "node": "query onboarding tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "query onboarding tasks": {
+      "main": [
+        [
+          {
+            "node": "Generate Tasks with Due Dates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "prepare html email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "prepare html email": {
+      "main": [
+        [
+          {
+            "node": "Send Welcome Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {},
+  "versionId": "9a554f68-22ad-4bb4-b000-348a63d183bd",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "75f6d128398187580e8b935bb80ecb82a95e612882224cb540cd0dafb1967334"
+  },
+  "id": "08bV3Dr3yYsERPpy",
+  "tags": []
+}

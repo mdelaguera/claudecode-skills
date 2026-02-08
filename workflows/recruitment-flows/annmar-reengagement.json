@@ -1,0 +1,478 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000001",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 672]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_candidate_profiles",
+        "returnAll": true,
+        "filterType": "string",
+        "filters": "status=eq.available"
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000002",
+      "name": "Query Available Candidates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_job_openings",
+        "returnAll": true,
+        "filterType": "string",
+        "filters": "status=eq.open"
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000003",
+      "name": "Query Open Jobs",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [928, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const candidates = $('Query Available Candidates').all();\nconst jobs = $('Query Open Jobs').all();\nconst now = new Date();\nconst thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;\nconst results = [];\n\nfor (const candidateItem of candidates) {\n  const c = candidateItem.json;\n\n  // Filter: last_contact is null or > 30 days ago\n  if (c.last_contact) {\n    const lastContact = new Date(c.last_contact);\n    if ((now.getTime() - lastContact.getTime()) <= thirtyDaysMs) {\n      continue;\n    }\n  }\n\n  const daysSinceContact = c.last_contact\n    ? Math.floor((now.getTime() - new Date(c.last_contact).getTime()) / (24 * 60 * 60 * 1000))\n    : null;\n\n  const candidateTherapeuticAreas = Array.isArray(c.therapeutic_areas) ? c.therapeutic_areas : [];\n  const candidateSystems = Array.isArray(c.systems) ? c.systems : [];\n  const candidatePhases = Array.isArray(c.phase_experience) ? c.phase_experience : [];\n  const candidateExpYears = typeof c.clinical_exp_years === 'number' ? c.clinical_exp_years : 0;\n  const candidateGcp = !!c.gcp_certified;\n\n  const scored = [];\n\n  for (const jobItem of jobs) {\n    const j = jobItem.json;\n    let score = 0;\n\n    // Therapeutic area overlap: +10 per match\n    const jobTherapeuticAreas = Array.isArray(j.therapeutic_areas) ? j.therapeutic_areas : [];\n    for (const ta of candidateTherapeuticAreas) {\n      if (jobTherapeuticAreas.includes(ta)) {\n        score += 10;\n      }\n    }\n\n    // System overlap: +5 per match\n    const jobSystems = Array.isArray(j.required_systems) ? j.required_systems : [];\n    for (const sys of candidateSystems) {\n      if (jobSystems.includes(sys)) {\n        score += 5;\n      }\n    }\n\n    // Phase experience overlap: +5 per match\n    const jobPhases = Array.isArray(j.phase_required) ? j.phase_required : [];\n    for (const phase of candidatePhases) {\n      if (jobPhases.includes(phase)) {\n        score += 5;\n      }\n    }\n\n    // Experience years >= min_experience_years: +10\n    const minExp = typeof j.min_experience_years === 'number' ? j.min_experience_years : 0;\n    if (candidateExpYears >= minExp) {\n      score += 10;\n    }\n\n    // GCP match (job requires, candidate has): +5\n    if (j.gcp_required && candidateGcp) {\n      score += 5;\n    }\n\n    if (score > 0) {\n      scored.push({\n        job_id: j.id,\n        title: j.title,\n        score: score\n      });\n    }\n  }\n\n  // Sort by score descending and take top 3\n  scored.sort((a, b) => b.score - a.score);\n  const topMatches = scored.slice(0, 3);\n\n  // Include candidate if best job score >= 15\n  if (topMatches.length > 0 && topMatches[0].score >= 15) {\n    results.push({\n      json: {\n        candidate_id: c.id,\n        candidate_name: c.full_name,\n        candidate_email: c.email,\n        therapeutic_areas: candidateTherapeuticAreas,\n        top_matches: topMatches,\n        days_since_contact: daysSinceContact\n      }\n    });\n  }\n}\n\nreturn results;"
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000004",
+      "name": "Match Candidates to Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1312, 672]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1a2b3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": "0",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000005",
+      "name": "IF: Any Matches",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1696, 672]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  const c = item.json;\n  const therapeuticList = Array.isArray(c.therapeutic_areas) && c.therapeutic_areas.length > 0\n    ? c.therapeutic_areas.join(', ')\n    : 'clinical research';\n\n  let jobListHtml = '';\n  for (const match of c.top_matches) {\n    jobListHtml += `<tr>\n      <td style=\"padding: 10px 16px; border-bottom: 1px solid #e5e7eb; font-weight: 600; color: #1f2937;\">${match.title}</td>\n      <td style=\"padding: 10px 16px; border-bottom: 1px solid #e5e7eb; text-align: center;\">\n        <span style=\"background-color: #dbeafe; color: #1e40af; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 600;\">${match.score}</span>\n      </td>\n    </tr>`;\n  }\n\n  const contactNote = c.days_since_contact !== null\n    ? `It has been <strong>${c.days_since_contact} days</strong> since we last connected, and`\n    : `We have not yet had the chance to connect, and`;\n\n  const html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #1e3a5f; padding: 24px 32px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 22px;\">New Opportunities For You</h1>\n    <p style=\"color: #93c5fd; margin: 8px 0 0 0; font-size: 14px;\">AnnMar Consulting | Clinical Research Recruitment</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">Dear ${c.candidate_name},</p>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">\n      ${contactNote} we wanted to reach out because we have identified exciting new opportunities that align with your expertise in <strong>${therapeuticList}</strong>.\n    </p>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 24px;\">\n      Based on your clinical research background, we believe the following open positions could be an excellent fit:\n    </p>\n\n    <div style=\"background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; overflow: hidden; margin-bottom: 24px;\">\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n        <thead>\n          <tr style=\"background-color: #e0f2fe;\">\n            <th style=\"padding: 12px 16px; text-align: left; color: #1e3a5f; font-weight: 700;\">Position</th>\n            <th style=\"padding: 12px 16px; text-align: center; color: #1e3a5f; font-weight: 700;\">Match Score</th>\n          </tr>\n        </thead>\n        <tbody>\n          ${jobListHtml}\n        </tbody>\n      </table>\n    </div>\n\n    <div style=\"background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 16px; margin-bottom: 24px; border-radius: 4px;\">\n      <h3 style=\"color: #1e40af; margin: 0 0 12px 0; font-size: 15px;\">What You Can Do</h3>\n      <ol style=\"margin: 0; padding-left: 20px; line-height: 2; font-size: 14px;\">\n        <li><strong>Update your profile</strong> to ensure your latest experience is reflected</li>\n        <li><strong>Review and apply</strong> to the positions above through our job board</li>\n        <li><strong>Reply to this email</strong> to schedule a quick call with an AnnMar consultant</li>\n      </ol>\n    </div>\n\n    <div style=\"text-align: center; margin-bottom: 24px;\">\n      <a href=\"https://annmarconsulting.com/jobs\" style=\"display: inline-block; background-color: #1e3a5f; color: #ffffff; padding: 14px 32px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 15px;\">Browse All Open Positions</a>\n    </div>\n\n    <div style=\"background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; margin-bottom: 24px; text-align: center;\">\n      <p style=\"margin: 0; font-size: 14px; color: #166534;\">Your skills in clinical research are in demand. Let us help you find the right opportunity.</p>\n    </div>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin: 24px 0 0 0;\">Warm regards,<br><strong>AnnMar Consulting</strong><br><span style=\"color: #6b7280; font-size: 14px;\">Clinical Research Recruitment</span></p>\n\n    <hr style=\"border: none; border-top: 1px solid #e5e7eb; margin: 24px 0 16px 0;\" />\n    <p style=\"font-size: 12px; color: #9ca3af; line-height: 1.5; margin: 0;\">\n      You are receiving this email because you are registered as an available candidate with AnnMar Consulting. If you would like to opt out of future opportunity emails, please reply with \"unsubscribe\" or update your preferences in your profile.\n    </p>\n  </div>\n</div>\n`;\n\n  const subject = 'New opportunities that match your profile \\u2014 AnnMar Consulting';\n\n  results.push({\n    json: {\n      email: c.candidate_email,\n      subject: subject,\n      html: html,\n      candidate_id: c.candidate_id,\n      candidate_name: c.candidate_name,\n      top_matches: c.top_matches,\n      days_since_contact: c.days_since_contact\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000006",
+      "name": "Generate Outreach Emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2080, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "ccList": "admin@annmarconsulting.com"
+        }
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000007",
+      "name": "Send Outreach Emails",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2464, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst today = new Date().toISOString().split('T')[0];\nconst results = [];\n\nfor (const item of items) {\n  const data = item.json;\n  // Reference back to the Generate Outreach Emails output which has candidate_id\n  const candidateId = $('Generate Outreach Emails').all().find(\n    i => i.json.email === data.sendTo || i.json.email === data.to\n  );\n\n  results.push({\n    json: {\n      id: candidateId ? candidateId.json.candidate_id : data.candidate_id,\n      last_contact: today\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000008",
+      "name": "Prepare Contact Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2848, 672]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "annmar_recr_candidate_profiles",
+        "matchingColumns": "id",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "id",
+              "fieldValue": "={{ $json.id }}"
+            },
+            {
+              "fieldId": "last_contact",
+              "fieldValue": "={{ $json.last_contact }}"
+            }
+          ]
+        }
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000009",
+      "name": "Update Last Contact",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [3232, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Candidate Outreach"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "date": "={{ $now.format('yyyy-MM-dd') }}",
+            "candidate_name": "={{ $('Generate Outreach Emails').item.json.candidate_name }}",
+            "email": "={{ $('Generate Outreach Emails').item.json.email }}",
+            "jobs_matched": "={{ $('Generate Outreach Emails').item.json.top_matches.length }}",
+            "top_match_score": "={{ $('Generate Outreach Emails').item.json.top_matches[0].score }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000010",
+      "name": "Append to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [3616, 672],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "candidate_reengagement"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "candidate"
+            }
+          ]
+        }
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000011",
+      "name": "Log Activity",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [4000, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000012",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [160, 1200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const errorData = $input.first().json;\n\nconst workflowName = errorData.workflow?.name || 'AnnMar Candidate Re-Engagement';\nconst nodeName = errorData.execution?.error?.node?.name || 'Unknown Node';\nconst errorMessage = errorData.execution?.error?.message || 'Unknown error occurred';\nconst executionId = errorData.execution?.id || 'N/A';\nconst timestamp = new Date().toISOString();\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #991b1b; padding: 20px 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: #ffffff; margin: 0; font-size: 18px;\">Workflow Error Alert</h2>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n      <tr><td style=\"padding: 8px 0; color: #6b7280; width: 130px;\">Workflow</td><td style=\"padding: 8px 0; font-weight: 600;\">${workflowName}</td></tr>\n      <tr><td style=\"padding: 8px 0; color: #6b7280;\">Failed Node</td><td style=\"padding: 8px 0; font-weight: 600;\">${nodeName}</td></tr>\n      <tr><td style=\"padding: 8px 0; color: #6b7280;\">Execution ID</td><td style=\"padding: 8px 0; font-family: monospace; font-size: 13px;\">${executionId}</td></tr>\n      <tr><td style=\"padding: 8px 0; color: #6b7280;\">Timestamp</td><td style=\"padding: 8px 0;\">${timestamp}</td></tr>\n    </table>\n    <div style=\"background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 16px; margin-top: 16px;\">\n      <h4 style=\"color: #991b1b; margin: 0 0 8px 0; font-size: 14px;\">Error Message</h4>\n      <p style=\"margin: 0; font-size: 13px; font-family: monospace; color: #7f1d1d; white-space: pre-wrap;\">${errorMessage}</p>\n    </div>\n    <p style=\"margin: 20px 0 0 0; font-size: 13px; color: #9ca3af;\">Check the n8n execution log for full details.</p>\n  </div>\n</div>\n`;\n\nreturn [\n  {\n    json: {\n      email: 'admin@annmarconsulting.com',\n      subject: '[ALERT] Re-Engagement Workflow Failed: ' + nodeName,\n      html: html\n    }\n  }\n];"
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000013",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [544, 1200]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "d7e8f9a0-2001-4b1c-a2d3-000000000014",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [928, 1200],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR CANDIDATE RE-ENGAGEMENT WORKFLOW\n============================================\n\nWeekly outreach to stale candidates with\nmatched open jobs. Runs every Sunday at 6 PM.\n\nSETUP CHECKLIST:\n- Supabase credentials (service_role key)\n- Gmail OAuth2 credentials\n- Google Sheets OAuth2 credentials\n- SPREADSHEET_ID replaced in Sheets node\n- \"Candidate Outreach\" tab exists in sheet\n\nWORKFLOW: 11 Main Nodes + 3 Error Nodes\n1. Schedule Trigger (Sun 6 PM)\n2. Query Available Candidates\n3. Query Open Jobs\n4. Match Candidates to Jobs (scoring)\n5. IF: Any Matches\n6. Generate Outreach Emails\n7. Send Outreach Emails\n8. Prepare Contact Update\n9. Update Last Contact\n10. Append to Google Sheets\n11. Log Activity\n\nSCORING RULES:\n- Therapeutic area overlap: +10 per match\n- System overlap: +5 per match\n- Phase experience overlap: +5 per match\n- Experience years met: +10\n- GCP match: +5\n- Min score to include: 15",
+        "height": 700,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-592, 0],
+      "id": "d7e8f9a0-2001-4b1c-a2d3-100000000001",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## DATA QUERIES\n==============\n\nTwo parallel data fetches from Supabase:\n\n1. annmar_recr_candidate_profiles\n   - Filter: status = 'available'\n   - Returns all available candidates\n   - Key fields: therapeutic_areas[],\n     systems[], phase_experience[],\n     clinical_exp_years, gcp_certified,\n     last_contact, full_name, email\n\n2. annmar_recr_job_openings\n   - Filter: status = 'open'\n   - Returns all open job listings\n   - Key fields: therapeutic_areas[],\n     required_systems[], phase_required[],\n     min_experience_years, gcp_required,\n     title, description\n\nCREDENTIALS: service_role key\n(required for RLS bypass)",
+        "height": 560,
+        "width": 576,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [368, 0],
+      "id": "d7e8f9a0-2001-4b1c-a2d3-100000000002",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## MATCHING LOGIC\n================\n\nPURPOSE: Score stale candidates against\nopen jobs to find best matches.\n\nSTALE CANDIDATE CRITERIA:\n- last_contact is NULL, or\n- last_contact > 30 days ago\n\nSCORING PER JOB:\n- Therapeutic area overlap: +10 each\n- System overlap (EDC): +5 each\n- Phase experience overlap: +5 each\n- Experience years met: +10\n- GCP certified + required: +5\n\nINCLUSION THRESHOLD:\nBest job score must be >= 15\n\nOUTPUT PER CANDIDATE:\n- candidate_id, name, email\n- top_matches (top 3 by score)\n- days_since_contact\n\nIF node gates the rest of the flow:\nno matches = workflow ends cleanly.",
+        "height": 560,
+        "width": 576,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1136, 0],
+      "id": "d7e8f9a0-2001-4b1c-a2d3-100000000003",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## OUTREACH & TRACKING\n=====================\n\n1. Generate Outreach Emails (Code)\n   - Personalized HTML per candidate\n   - Lists top 3 matched job titles\n   - Shows match scores\n   - CTA: browse jobs, reply, update profile\n   - AnnMar clinical blue branding\n\n2. Send Outreach Emails (Gmail)\n   - To: candidate email\n   - CC: admin@annmarconsulting.com\n\n3. Prepare Contact Update (Code)\n   - Sets last_contact = today for each\n\n4. Update Last Contact (Supabase)\n   - Updates annmar_recr_candidate_profiles\n   - Prevents re-emailing next week\n\n5. Append to Sheets\n   - Tab: \"Candidate Outreach\"\n   - Columns: date, name, email,\n     jobs_matched, top_match_score\n\n6. Log Activity (Supabase)\n   - action: candidate_reengagement\n   - entity_type: candidate",
+        "height": 680,
+        "width": 768,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1904, 0],
+      "id": "d7e8f9a0-2001-4b1c-a2d3-100000000004",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n===============\n\nCatches any workflow errors and\nsends an alert email to admin.\n\nINCLUDES:\n- Workflow name\n- Failed node name\n- Execution ID\n- Error message\n- Timestamp\n\nSENDS TO:\nadmin@annmarconsulting.com\n\nTROUBLESHOOTING:\nCheck n8n execution log\nfor full error details.",
+        "height": 400,
+        "width": 352,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, 1040],
+      "id": "d7e8f9a0-2001-4b1c-a2d3-100000000005",
+      "name": "Sticky Note4"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Query Available Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Available Candidates": {
+      "main": [
+        [
+          {
+            "node": "Query Open Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Open Jobs": {
+      "main": [
+        [
+          {
+            "node": "Match Candidates to Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Candidates to Jobs": {
+      "main": [
+        [
+          {
+            "node": "IF: Any Matches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Any Matches": {
+      "main": [
+        [
+          {
+            "node": "Generate Outreach Emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Generate Outreach Emails": {
+      "main": [
+        [
+          {
+            "node": "Send Outreach Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Outreach Emails": {
+      "main": [
+        [
+          {
+            "node": "Prepare Contact Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Contact Update": {
+      "main": [
+        [
+          {
+            "node": "Update Last Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Last Contact": {
+      "main": [
+        [
+          {
+            "node": "Append to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Sheets": {
+      "main": [
+        [
+          {
+            "node": "Log Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-candidate-reengagement-workflow"
+  }
+}

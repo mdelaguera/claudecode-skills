@@ -1,0 +1,244 @@
+{
+  "name": "MedStaff - Weekly Compliance Gap Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Monday 7am Weekly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [400, 400]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "healthcare_credentials",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "query-credentials",
+      "name": "Query All Credentials",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [800, 300],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RmvrLIfHLJpcxPw2",
+          "name": "mnwa Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "profiles",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "select=id,full_name,email,department,role,title"
+      },
+      "id": "query-profiles",
+      "name": "Query All Profiles",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [800, 500],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RmvrLIfHLJpcxPw2",
+          "name": "mnwa Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const credentials = $('Query All Credentials').all();\nconst profiles = $('Query All Profiles').all();\n\n// Build profile lookup\nconst profileMap = {};\nfor (const p of profiles) {\n  profileMap[p.json.id] = p.json;\n}\n\n// Analyze credentials per user\nconst now = new Date();\nconst userStats = {};\nconst departmentStats = {};\n\nfor (const item of credentials) {\n  const cred = item.json;\n  const userId = cred.user_id;\n  const profile = profileMap[userId];\n  if (!profile) continue;\n\n  const dept = profile.department || 'Unassigned';\n\n  if (!userStats[userId]) {\n    userStats[userId] = {\n      name: profile.full_name,\n      email: profile.email,\n      department: dept,\n      role: profile.role || 'staff',\n      total: 0,\n      active: 0,\n      expiring: 0,\n      expired: 0,\n      missing: 0\n    };\n  }\n\n  if (!departmentStats[dept]) {\n    departmentStats[dept] = { total: 0, active: 0, expiring: 0, expired: 0, staffCount: new Set() };\n  }\n\n  userStats[userId].total++;\n  departmentStats[dept].total++;\n  departmentStats[dept].staffCount.add(userId);\n\n  if (cred.status === 'expired') {\n    userStats[userId].expired++;\n    departmentStats[dept].expired++;\n  } else if (cred.expiry_date) {\n    const expiry = new Date(cred.expiry_date);\n    const daysLeft = Math.ceil((expiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));\n    if (daysLeft <= 0) {\n      userStats[userId].expired++;\n      departmentStats[dept].expired++;\n    } else if (daysLeft <= 90) {\n      userStats[userId].expiring++;\n      departmentStats[dept].expiring++;\n    } else {\n      userStats[userId].active++;\n      departmentStats[dept].active++;\n    }\n  } else {\n    userStats[userId].active++;\n    departmentStats[dept].active++;\n  }\n}\n\n// Calculate compliance scores\nlet orgTotal = 0;\nlet orgActive = 0;\nconst actionItems = [];\n\nfor (const [userId, stats] of Object.entries(userStats)) {\n  orgTotal += stats.total;\n  orgActive += stats.active;\n  stats.complianceScore = stats.total > 0 ? Math.round((stats.active / stats.total) * 100) : 0;\n\n  if (stats.expired > 0) {\n    actionItems.push({\n      priority: 'critical',\n      name: stats.name,\n      department: stats.department,\n      issue: `${stats.expired} expired credential(s)`,\n      email: stats.email\n    });\n  }\n  if (stats.expiring > 0) {\n    actionItems.push({\n      priority: 'warning',\n      name: stats.name,\n      department: stats.department,\n      issue: `${stats.expiring} credential(s) expiring within 90 days`,\n      email: stats.email\n    });\n  }\n}\n\n// Sort action items: critical first\nactionItems.sort((a, b) => {\n  if (a.priority === 'critical' && b.priority !== 'critical') return -1;\n  if (a.priority !== 'critical' && b.priority === 'critical') return 1;\n  return 0;\n});\n\n// Convert department Set to count\nfor (const dept of Object.values(departmentStats)) {\n  dept.staffCount = dept.staffCount.size;\n  dept.complianceScore = dept.total > 0 ? Math.round((dept.active / dept.total) * 100) : 100;\n}\n\nconst orgScore = orgTotal > 0 ? Math.round((orgActive / orgTotal) * 100) : 100;\nconst reportDate = now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\n\nreturn [{\n  json: {\n    orgScore,\n    orgTotal,\n    orgActive,\n    reportDate,\n    userStats,\n    departmentStats,\n    actionItems: actionItems.slice(0, 10),\n    totalStaff: Object.keys(userStats).length,\n    totalActionItems: actionItems.length\n  }\n}];"
+      },
+      "id": "calculate-compliance",
+      "name": "Calculate Compliance Scores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1300, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n\n// Department table rows\nconst deptRows = Object.entries(data.departmentStats).map(([dept, stats]) => {\n  const scoreColor = stats.complianceScore >= 90 ? '#16a34a' : stats.complianceScore >= 70 ? '#d97706' : '#dc2626';\n  return `\n    <tr>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; font-weight: 500;\">${dept}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: center;\">${stats.staffCount}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: center; color: #16a34a;\">${stats.active}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: center; color: #d97706;\">${stats.expiring}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: center; color: #dc2626;\">${stats.expired}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: center; font-weight: 700; color: ${scoreColor};\">${stats.complianceScore}%</td>\n    </tr>\n  `;\n}).join('');\n\n// Action items\nconst actionRows = data.actionItems.map(item => {\n  const icon = item.priority === 'critical' ? '🔴' : '🟡';\n  return `\n    <tr>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb;\">${icon}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb; font-weight: 500;\">${item.name}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb;\">${item.department}</td>\n      <td style=\"padding: 10px; border-bottom: 1px solid #e5e7eb;\">${item.issue}</td>\n    </tr>\n  `;\n}).join('');\n\nconst scoreColor = data.orgScore >= 90 ? '#16a34a' : data.orgScore >= 70 ? '#d97706' : '#dc2626';\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 750px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #005A9C; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0;\">Weekly Compliance Report</h2>\n    <p style=\"color: #bfdbfe; margin: 8px 0 0 0; font-size: 14px;\">${data.reportDate} | MedStaff Connect</p>\n  </div>\n\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none;\">\n    <!-- Score Banner -->\n    <div style=\"text-align: center; padding: 24px; background: linear-gradient(135deg, #f0f9ff, #e0f2fe); border-radius: 8px; margin-bottom: 24px;\">\n      <p style=\"font-size: 14px; color: #6b7280; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 1px;\">Organization Compliance Score</p>\n      <p style=\"font-size: 48px; font-weight: 800; color: ${scoreColor}; margin: 0;\">${data.orgScore}%</p>\n      <p style=\"font-size: 14px; color: #6b7280; margin: 8px 0 0 0;\">${data.orgActive} of ${data.orgTotal} credentials active across ${data.totalStaff} staff members</p>\n    </div>\n\n    <!-- Department Breakdown -->\n    <h3 style=\"margin-top: 24px; margin-bottom: 12px; color: #1f2937;\">Department Breakdown</h3>\n    <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n      <thead>\n        <tr style=\"background-color: #f9fafb;\">\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Department</th>\n          <th style=\"padding: 10px; text-align: center; border-bottom: 2px solid #e5e7eb;\">Staff</th>\n          <th style=\"padding: 10px; text-align: center; border-bottom: 2px solid #e5e7eb;\">Active</th>\n          <th style=\"padding: 10px; text-align: center; border-bottom: 2px solid #e5e7eb;\">Expiring</th>\n          <th style=\"padding: 10px; text-align: center; border-bottom: 2px solid #e5e7eb;\">Expired</th>\n          <th style=\"padding: 10px; text-align: center; border-bottom: 2px solid #e5e7eb;\">Score</th>\n        </tr>\n      </thead>\n      <tbody>${deptRows}</tbody>\n    </table>\n\n    <!-- Action Items -->\n    ${data.actionItems.length > 0 ? `\n    <h3 style=\"margin-top: 32px; margin-bottom: 12px; color: #1f2937;\">Top Action Items (${data.totalActionItems} total)</h3>\n    <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n      <thead>\n        <tr style=\"background-color: #f9fafb;\">\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb; width: 30px;\"></th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Staff Member</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Department</th>\n          <th style=\"padding: 10px; text-align: left; border-bottom: 2px solid #e5e7eb;\">Issue</th>\n        </tr>\n      </thead>\n      <tbody>${actionRows}</tbody>\n    </table>` : '<p style=\"color: #16a34a; font-weight: 600; margin-top: 24px;\">All credentials are current. No action items.</p>'}\n\n    <div style=\"margin-top: 32px; text-align: center;\">\n      <a href=\"https://medhub.nuworld.cloud/analytics\" style=\"display: inline-block; background-color: #005A9C; color: white; padding: 12px 32px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">View Full Analytics Dashboard</a>\n    </div>\n\n    <div style=\"margin-top: 32px; padding-top: 20px; border-top: 1px solid #e5e7eb;\">\n      <p style=\"font-size: 13px; color: #6b7280; margin: 0;\">This automated report is generated weekly by MedStaff Connect. For questions, contact your compliance administrator.</p>\n    </div>\n  </div>\n</div>`;\n\nreturn [{\n  json: {\n    subject: `Weekly Compliance Report - ${data.reportDate} - Org Score: ${data.orgScore}%`,\n    html,\n    orgScore: data.orgScore,\n    reportDate: data.reportDate\n  }\n}];"
+      },
+      "id": "generate-report",
+      "name": "Generate Report HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1750, 400]
+    },
+    {
+      "parameters": {
+        "sendTo": "compliance@medhub.nuworld.cloud",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "ccList": "michael@nuworldagency.com"
+        }
+      },
+      "id": "send-report",
+      "name": "Send Report Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2200, 400],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tCYYx4PwABym10iz",
+          "name": "pm@cwc Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "audit_logs",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "compliance_report_generated"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "compliance"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "={{ JSON.stringify({ orgScore: $json.orgScore, reportDate: $json.reportDate }) }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "success"
+            }
+          ]
+        }
+      },
+      "id": "log-report",
+      "name": "Log Report Generation",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2600, 400],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RmvrLIfHLJpcxPw2",
+          "name": "mnwa Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## WEEKLY COMPLIANCE GAP REPORT\n================================\n\nRUNS: Every Monday at 7:00 AM\n\nPURPOSE:\nGenerates org-wide compliance summary\nwith department breakdowns and action\nitems for expired/expiring credentials.\n\nSECTIONS:\n1. Org-wide compliance score\n2. Department breakdown table\n3. Top 10 action items\n4. Link to analytics dashboard\n\nSENT TO:\n- compliance@medhub.nuworld.cloud\n- CC: admin team\n\nTABLES:\n- healthcare_credentials (read)\n- profiles (read)\n- audit_logs (write)",
+        "height": 480,
+        "width": 448,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, -40],
+      "id": "sticky-overview",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Monday 7am Weekly": {
+      "main": [
+        [
+          {
+            "node": "Query All Credentials",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Profiles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Credentials": {
+      "main": [
+        [
+          {
+            "node": "Calculate Compliance Scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Profiles": {
+      "main": [
+        [
+          {
+            "node": "Calculate Compliance Scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Compliance Scores": {
+      "main": [
+        [
+          {
+            "node": "Generate Report HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Report HTML": {
+      "main": [
+        [
+          {
+            "node": "Send Report Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Report Email": {
+      "main": [
+        [
+          {
+            "node": "Log Report Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "compliance-report-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "75f6d128398187580e8b935bb80ecb82a95e612882224cb540cd0dafb1967334"
+  },
+  "id": "compliance-gap-report-001",
+  "tags": [
+    {
+      "name": "healthcare",
+      "id": "healthcare-tag"
+    },
+    {
+      "name": "compliance",
+      "id": "compliance-tag"
+    }
+  ]
+}

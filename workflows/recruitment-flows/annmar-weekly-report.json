@@ -1,0 +1,541 @@
+{
+  "name": "AnnMar Weekly Pipeline Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "3a1f7c2e-9d4b-4e8a-b6c3-5f0d1a2e3b4c",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_applications",
+        "returnAll": true
+      },
+      "id": "4b2e8d3f-a5c6-4f9b-c7d4-6e1f2b3c4d5e",
+      "name": "Query Applications",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        544,
+        372
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_job_openings",
+        "returnAll": true
+      },
+      "id": "5c3f9e40-b6d7-4a0c-d8e5-7f2a3c4d5e6f",
+      "name": "Query Jobs",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        544,
+        522
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_placements",
+        "returnAll": true
+      },
+      "id": "6d4a0f51-c7e8-4b1d-e9f6-8a3b4d5e6f70",
+      "name": "Query Placements",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        544,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_candidate_profiles",
+        "returnAll": true
+      },
+      "id": "7e5b1a62-d8f9-4c2e-f0a7-9b4c5e6f7081",
+      "name": "Query Candidates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        544,
+        822
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const applications = $('Query Applications').all().map(i => i.json);\nconst jobs = $('Query Jobs').all().map(i => i.json);\nconst placements = $('Query Placements').all().map(i => i.json);\nconst candidates = $('Query Candidates').all().map(i => i.json);\nconst employers = $('Query Employers').all().map(i => i.json);\n\n// Date helpers\nconst now = new Date();\nconst sevenDaysAgo = new Date(now);\nsevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);\nconst fourWeeksAgo = new Date(now);\nfourWeeksAgo.setDate(fourWeeksAgo.getDate() - 28);\n\nconst weekOfDate = new Date(now);\nweekOfDate.setDate(weekOfDate.getDate() - weekOfDate.getDay() + 1);\nconst weekOfStr = weekOfDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });\n\n// Application status breakdown\nconst statuses = [\n  'applied', 'screening', 'shortlisted', 'submitted_to_employer',\n  'employer_reviewing', 'interview_scheduled', 'offer_extended',\n  'placed', 'rejected', 'withdrawn'\n];\n\nconst statusCounts = {};\nfor (const s of statuses) { statusCounts[s] = 0; }\nfor (const app of applications) {\n  const s = app.status;\n  if (statusCounts.hasOwnProperty(s)) statusCounts[s]++;\n}\n\n// Applications from last 7 days\nconst newApplications = applications.filter(app => {\n  const appliedAt = new Date(app.applied_at || app.created_at);\n  return appliedAt >= sevenDaysAgo;\n});\n\n// Open jobs\nconst openJobs = jobs.filter(j => j.status === 'open');\n\n// Available candidates\nconst availableCandidates = candidates.filter(c => c.interview_stage === 'available' || c.interview_stage === 'new' || !c.interview_stage);\n\n// Placements from last 7 days + revenue\nconst recentPlacements = placements.filter(p => {\n  const createdAt = new Date(p.created_at);\n  return createdAt >= sevenDaysAgo;\n});\n\nlet weeklyRevenue = 0;\nfor (const p of recentPlacements) {\n  const salary = parseFloat(p.first_year_base_salary) || 0;\n  const feePercentage = parseFloat(p.fee_percentage) || 20;\n  weeklyRevenue += (salary * feePercentage) / 100;\n}\n\n// Total revenue from all placements\nlet totalRevenue = 0;\nfor (const p of placements) {\n  const salary = parseFloat(p.first_year_base_salary) || 0;\n  const feePercentage = parseFloat(p.fee_percentage) || 20;\n  totalRevenue += (salary * feePercentage) / 100;\n}\n\n// 4-week revenue trend\nconst weekBuckets = [0, 0, 0, 0];\nfor (const p of placements) {\n  const createdAt = new Date(p.created_at);\n  if (createdAt < fourWeeksAgo) continue;\n  const daysAgo = Math.floor((now - createdAt) / (1000 * 60 * 60 * 24));\n  const weekIndex = Math.min(Math.floor(daysAgo / 7), 3);\n  const salary = parseFloat(p.first_year_base_salary) || 0;\n  const feePercentage = parseFloat(p.fee_percentage) || 20;\n  weekBuckets[weekIndex] += (salary * feePercentage) / 100;\n}\n\n// Conversion rate\nconst totalApplications = applications.length;\nconst totalPlaced = statusCounts['placed'] || 0;\nconst conversionRate = totalApplications > 0 ? ((totalPlaced / totalApplications) * 100).toFixed(1) : '0.0';\n\n// Active pipeline\nconst activePipeline = totalApplications - (statusCounts['placed'] + statusCounts['rejected'] + statusCounts['withdrawn']);\n\nconst interviews = statusCounts['interview_scheduled'] || 0;\nconst offers = statusCounts['offer_extended'] || 0;\n\n// Employer stats\nconst activeEmployers = employers.filter(e => e.status === 'active').length;\nconst prospectEmployers = employers.filter(e => e.status === 'prospect').length;\nconst enterpriseEmployers = employers.filter(e => e.enterprise_rate_eligible).length;\n\n// Top 5 candidates by competency score\nconst scoredCandidates = candidates\n  .filter(c => c.competency_score != null && c.competency_score > 0)\n  .sort((a, b) => (b.competency_score || 0) - (a.competency_score || 0))\n  .slice(0, 5);\n\nfunction formatCurrency(amount) {\n  return '$' + amount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });\n}\n\nfunction formatStatusLabel(status) {\n  return status.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');\n}\n\nconst statusColors = {\n  applied: '#3b82f6', screening: '#8b5cf6', shortlisted: '#6366f1',\n  submitted_to_employer: '#0ea5e9', employer_reviewing: '#06b6d4',\n  interview_scheduled: '#f59e0b', offer_extended: '#10b981',\n  placed: '#22c55e', rejected: '#ef4444', withdrawn: '#94a3b8'\n};\n\n// Build pipeline rows\nlet pipelineRows = '';\nfor (const s of statuses) {\n  const count = statusCounts[s];\n  const color = statusColors[s];\n  const pct = totalApplications > 0 ? ((count / totalApplications) * 100).toFixed(0) : 0;\n  pipelineRows += `\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 16px;\">\n        <span style=\"display: inline-block; width: 10px; height: 10px; border-radius: 50%; background-color: ${color}; margin-right: 8px;\"></span>\n        ${formatStatusLabel(s)}\n      </td>\n      <td style=\"padding: 10px 16px; text-align: center; font-weight: 600;\">${count}</td>\n      <td style=\"padding: 10px 16px; text-align: right; color: #64748b;\">${pct}%</td>\n    </tr>`;\n}\n\n// Build recent placements rows\nlet placementRows = '';\nif (recentPlacements.length > 0) {\n  for (const p of recentPlacements) {\n    const salary = parseFloat(p.first_year_base_salary) || 0;\n    const feePercentage = parseFloat(p.fee_percentage) || 20;\n    const feeAmount = (salary * feePercentage) / 100;\n    placementRows += `\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 16px;\">${p.candidate_id ? p.candidate_id.substring(0, 8) + '...' : 'N/A'}</td>\n      <td style=\"padding: 10px 16px; text-align: center;\">${formatCurrency(salary)}</td>\n      <td style=\"padding: 10px 16px; text-align: center;\">${feePercentage}%</td>\n      <td style=\"padding: 10px 16px; text-align: right; font-weight: 600; color: #16a34a;\">${formatCurrency(feeAmount)}</td>\n    </tr>`;\n  }\n} else {\n  placementRows = '<tr><td colspan=\"4\" style=\"padding: 16px; text-align: center; color: #94a3b8; font-style: italic;\">No placements this week</td></tr>';\n}\n\n// Build revenue trend rows\nconst weekLabels = ['This Week', 'Last Week', '2 Weeks Ago', '3 Weeks Ago'];\nlet revenueTrendRows = '';\nfor (let i = 0; i < 4; i++) {\n  const barWidth = totalRevenue > 0 ? Math.max(5, Math.round((weekBuckets[i] / Math.max(...weekBuckets, 1)) * 100)) : 0;\n  revenueTrendRows += `\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 8px 16px; font-size: 13px; color: #64748b;\">${weekLabels[i]}</td>\n      <td style=\"padding: 8px 16px; width: 60%;\">\n        <div style=\"background-color: #e2e8f0; border-radius: 4px; height: 20px; position: relative;\">\n          <div style=\"background-color: #0f3460; border-radius: 4px; height: 20px; width: ${barWidth}%;\"></div>\n        </div>\n      </td>\n      <td style=\"padding: 8px 16px; text-align: right; font-weight: 600; font-size: 13px;\">${formatCurrency(weekBuckets[i])}</td>\n    </tr>`;\n}\n\n// Build top candidates rows\nlet topCandidateRows = '';\nif (scoredCandidates.length > 0) {\n  for (const c of scoredCandidates) {\n    const scoreColor = c.competency_score >= 75 ? '#16a34a' : c.competency_score >= 50 ? '#d97706' : '#dc2626';\n    topCandidateRows += `\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 8px 16px; font-weight: 500;\">${c.full_name || 'Unknown'}</td>\n      <td style=\"padding: 8px 16px;\">${c.current_role || 'N/A'}</td>\n      <td style=\"padding: 8px 16px; text-align: center;\">\n        <span style=\"display: inline-block; background-color: ${scoreColor}; color: white; padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 700;\">${c.competency_score}</span>\n      </td>\n    </tr>`;\n  }\n} else {\n  topCandidateRows = '<tr><td colspan=\"3\" style=\"padding: 16px; text-align: center; color: #94a3b8; font-style: italic;\">No scored candidates yet</td></tr>';\n}\n\nconst emailHTML = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 720px; margin: 0 auto; color: #1e293b; background-color: #ffffff;\">\n\n  <div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 40px 32px; border-radius: 8px 8px 0 0; text-align: center;\">\n    <h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 28px; font-weight: 700; letter-spacing: -0.5px;\">AnnMar Consulting</h1>\n    <p style=\"color: #93c5fd; margin: 0 0 4px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px;\">Clinical Research Recruitment</p>\n    <div style=\"margin-top: 20px; background-color: rgba(255,255,255,0.15); display: inline-block; padding: 8px 24px; border-radius: 20px;\">\n      <p style=\"color: #ffffff; margin: 0; font-size: 16px; font-weight: 600;\">Weekly Pipeline Report</p>\n      <p style=\"color: #93c5fd; margin: 4px 0 0 0; font-size: 13px;\">Week of ${weekOfStr}</p>\n    </div>\n  </div>\n\n  <div style=\"padding: 32px;\">\n\n    <h2 style=\"color: #0f3460; margin: 0 0 20px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Summary</h2>\n\n    <table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px;\">\n      <tr>\n        <td style=\"padding: 16px; text-align: center; background-color: #eff6ff; border-radius: 8px; width: 25%;\">\n          <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #0f3460;\">${openJobs.length}</p>\n          <p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Open Jobs</p>\n        </td>\n        <td style=\"width: 8px;\"></td>\n        <td style=\"padding: 16px; text-align: center; background-color: #f0fdf4; border-radius: 8px; width: 25%;\">\n          <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #166534;\">${availableCandidates.length}</p>\n          <p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Available Candidates</p>\n        </td>\n        <td style=\"width: 8px;\"></td>\n        <td style=\"padding: 16px; text-align: center; background-color: #fefce8; border-radius: 8px; width: 25%;\">\n          <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #854d0e;\">${newApplications.length}</p>\n          <p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">New This Week</p>\n        </td>\n        <td style=\"width: 8px;\"></td>\n        <td style=\"padding: 16px; text-align: center; background-color: #fdf2f8; border-radius: 8px; width: 25%;\">\n          <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #9d174d;\">${conversionRate}%</p>\n          <p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Conversion Rate</p>\n        </td>\n      </tr>\n    </table>\n\n    <div style=\"display: flex; gap: 12px; margin-bottom: 32px;\">\n      <div style=\"flex: 1; background-color: #f0fdf4; border: 1px solid #bbf7d0; padding: 16px 20px; border-radius: 8px;\">\n        <p style=\"margin: 0; font-size: 13px; color: #166534; text-transform: uppercase; letter-spacing: 0.5px;\">Weekly Revenue</p>\n        <p style=\"margin: 6px 0 0 0; font-size: 24px; font-weight: 700; color: #166534;\">${formatCurrency(weeklyRevenue)}</p>\n      </div>\n      <div style=\"flex: 1; background-color: #eff6ff; border: 1px solid #bfdbfe; padding: 16px 20px; border-radius: 8px;\">\n        <p style=\"margin: 0; font-size: 13px; color: #1e40af; text-transform: uppercase; letter-spacing: 0.5px;\">Active Pipeline</p>\n        <p style=\"margin: 6px 0 0 0; font-size: 24px; font-weight: 700; color: #1e40af;\">${activePipeline}</p>\n      </div>\n      <div style=\"flex: 1; background-color: #fefce8; border: 1px solid #fde68a; padding: 16px 20px; border-radius: 8px;\">\n        <p style=\"margin: 0; font-size: 13px; color: #854d0e; text-transform: uppercase; letter-spacing: 0.5px;\">Total Revenue (All Time)</p>\n        <p style=\"margin: 6px 0 0 0; font-size: 24px; font-weight: 700; color: #854d0e;\">${formatCurrency(totalRevenue)}</p>\n      </div>\n    </div>\n\n    <h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">4-Week Revenue Trend</h2>\n    <table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n      <tbody>${revenueTrendRows}</tbody>\n    </table>\n\n    <h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Pipeline Breakdown</h2>\n\n    <table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n      <thead>\n        <tr style=\"background-color: #f8fafc;\">\n          <th style=\"padding: 12px 16px; text-align: left; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Status</th>\n          <th style=\"padding: 12px 16px; text-align: center; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Count</th>\n          <th style=\"padding: 12px 16px; text-align: right; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">% of Total</th>\n        </tr>\n      </thead>\n      <tbody>${pipelineRows}\n        <tr style=\"background-color: #f8fafc; font-weight: 700;\">\n          <td style=\"padding: 12px 16px;\">Total</td>\n          <td style=\"padding: 12px 16px; text-align: center;\">${totalApplications}</td>\n          <td style=\"padding: 12px 16px; text-align: right;\">100%</td>\n        </tr>\n      </tbody>\n    </table>\n\n    <h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Top Candidates</h2>\n    <table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n      <thead>\n        <tr style=\"background-color: #f8fafc;\">\n          <th style=\"padding: 12px 16px; text-align: left; font-size: 13px; color: #64748b; text-transform: uppercase; border-bottom: 2px solid #e2e8f0;\">Name</th>\n          <th style=\"padding: 12px 16px; text-align: left; font-size: 13px; color: #64748b; text-transform: uppercase; border-bottom: 2px solid #e2e8f0;\">Current Role</th>\n          <th style=\"padding: 12px 16px; text-align: center; font-size: 13px; color: #64748b; text-transform: uppercase; border-bottom: 2px solid #e2e8f0;\">Score</th>\n        </tr>\n      </thead>\n      <tbody>${topCandidateRows}</tbody>\n    </table>\n\n    <h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">This Week's Placements</h2>\n\n    <table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">\n      <thead>\n        <tr style=\"background-color: #f8fafc;\">\n          <th style=\"padding: 12px 16px; text-align: left; font-size: 13px; color: #64748b; text-transform: uppercase; border-bottom: 2px solid #e2e8f0;\">Candidate</th>\n          <th style=\"padding: 12px 16px; text-align: center; font-size: 13px; color: #64748b; text-transform: uppercase; border-bottom: 2px solid #e2e8f0;\">Base Salary</th>\n          <th style=\"padding: 12px 16px; text-align: center; font-size: 13px; color: #64748b; text-transform: uppercase; border-bottom: 2px solid #e2e8f0;\">Fee %</th>\n          <th style=\"padding: 12px 16px; text-align: right; font-size: 13px; color: #64748b; text-transform: uppercase; border-bottom: 2px solid #e2e8f0;\">Fee Amount</th>\n        </tr>\n      </thead>\n      <tbody>${placementRows}</tbody>\n    </table>\n\n    <h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Employer Engagement</h2>\n    <table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px;\">\n      <tr>\n        <td style=\"padding: 16px; text-align: center; background-color: #eff6ff; border-radius: 8px; width: 33%;\">\n          <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #0f3460;\">${activeEmployers}</p>\n          <p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase;\">Active Employers</p>\n        </td>\n        <td style=\"width: 8px;\"></td>\n        <td style=\"padding: 16px; text-align: center; background-color: #fefce8; border-radius: 8px; width: 33%;\">\n          <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #854d0e;\">${prospectEmployers}</p>\n          <p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase;\">Prospects</p>\n        </td>\n        <td style=\"width: 8px;\"></td>\n        <td style=\"padding: 16px; text-align: center; background-color: #f0fdf4; border-radius: 8px; width: 33%;\">\n          <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #166534;\">${enterpriseEmployers}</p>\n          <p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase;\">Enterprise (18%)</p>\n        </td>\n      </tr>\n    </table>\n\n    <div style=\"background-color: #fefce8; border: 1px solid #fde68a; padding: 16px 24px; margin: 24px 0; border-radius: 6px;\">\n      <h3 style=\"color: #854d0e; margin: 0 0 8px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px;\">Key Metrics</h3>\n      <table style=\"width: 100%; border-collapse: collapse;\">\n        <tr>\n          <td style=\"padding: 4px 0; font-size: 14px; color: #713f12;\">Interviews Scheduled:</td>\n          <td style=\"padding: 4px 0; font-size: 14px; font-weight: 600; color: #713f12; text-align: right;\">${interviews}</td>\n        </tr>\n        <tr>\n          <td style=\"padding: 4px 0; font-size: 14px; color: #713f12;\">Offers Extended:</td>\n          <td style=\"padding: 4px 0; font-size: 14px; font-weight: 600; color: #713f12; text-align: right;\">${offers}</td>\n        </tr>\n        <tr>\n          <td style=\"padding: 4px 0; font-size: 14px; color: #713f12;\">Placements This Week:</td>\n          <td style=\"padding: 4px 0; font-size: 14px; font-weight: 600; color: #713f12; text-align: right;\">${recentPlacements.length}</td>\n        </tr>\n        <tr>\n          <td style=\"padding: 4px 0; font-size: 14px; color: #713f12;\">Pipeline Conversion:</td>\n          <td style=\"padding: 4px 0; font-size: 14px; font-weight: 600; color: #713f12; text-align: right;\">${conversionRate}%</td>\n        </tr>\n        <tr>\n          <td style=\"padding: 4px 0; font-size: 14px; color: #713f12;\">Active Employers:</td>\n          <td style=\"padding: 4px 0; font-size: 14px; font-weight: 600; color: #713f12; text-align: right;\">${activeEmployers}</td>\n        </tr>\n        <tr>\n          <td style=\"padding: 4px 0; font-size: 14px; color: #713f12;\">Enterprise Accounts:</td>\n          <td style=\"padding: 4px 0; font-size: 14px; font-weight: 600; color: #713f12; text-align: right;\">${enterpriseEmployers}</td>\n        </tr>\n      </table>\n    </div>\n\n    <div style=\"margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0;\">\n      <p style=\"font-size: 14px; line-height: 1.6; color: #64748b; margin: 0;\">This report is generated automatically every Monday at 8:00 AM. Data reflects all records in the AnnMar recruitment platform as of the report generation time.</p>\n      <p style=\"font-size: 14px; line-height: 1.6; margin: 12px 0 0 0;\"><strong>The AnnMar Consulting Team</strong></p>\n      <p style=\"font-size: 13px; color: #94a3b8; margin: 4px 0 0 0;\">Clinical Research Recruitment Specialists</p>\n    </div>\n\n  </div>\n\n  <div style=\"background-color: #f8fafc; padding: 20px 32px; border-radius: 0 0 8px 8px; border-top: 1px solid #e2e8f0; text-align: center;\">\n    <p style=\"margin: 0; font-size: 12px; color: #94a3b8;\">AnnMar Consulting | Clinical Research Recruitment</p>\n    <p style=\"margin: 4px 0 0 0; font-size: 12px; color: #94a3b8;\">This is an automated weekly pipeline report. Please do not reply directly to this email.</p>\n  </div>\n\n</div>\n`;\n\nreturn {\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: 'AnnMar Weekly Report \\u2014 Week of ' + weekOfStr,\n    html: emailHTML,\n    week_of: weekOfStr,\n    open_jobs: openJobs.length,\n    active_candidates: availableCandidates.length,\n    new_applications: newApplications.length,\n    interviews: interviews,\n    offers: offers,\n    placements: recentPlacements.length,\n    total_fees: weeklyRevenue,\n    conversion_rate: conversionRate,\n    active_employers: activeEmployers,\n    prospect_employers: prospectEmployers,\n    enterprise_employers: enterpriseEmployers,\n    top_candidates: scoredCandidates.length\n  }\n};"
+      },
+      "id": "8f6c2b73-e9a0-4d3f-a1b8-0c5d6f7a8b92",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "9a7d3c84-f0b1-4e4a-b2c9-1d6e7a8b9c03",
+      "name": "Send Report",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1312,
+        672
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Weekly Dashboard"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "week_of": "={{ $json.week_of }}",
+            "open_jobs": "={{ $json.open_jobs }}",
+            "active_candidates": "={{ $json.active_candidates }}",
+            "new_applications": "={{ $json.new_applications }}",
+            "interviews": "={{ $json.interviews }}",
+            "offers": "={{ $json.offers }}",
+            "placements": "={{ $json.placements }}",
+            "total_fees": "={{ $json.total_fees }}",
+            "conversion_rate": "={{ $json.conversion_rate }}",
+            "active_employers": "={{ $json.active_employers }}",
+            "prospect_employers": "={{ $json.prospect_employers }}",
+            "enterprise_employers": "={{ $json.enterprise_employers }}",
+            "top_candidates": "={{ $json.top_candidates }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "0b8e4d95-a1c2-4f5b-c3d0-2e7f8b9c0d14",
+      "name": "Update Dashboard Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1696,
+        672
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "1c9f5e06-b2d3-4a6c-d4e1-3f8a9c0d1e25",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        160,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const error = $input.first().json;\n\nconst errorDetails = {\n  workflow: 'AnnMar Weekly Pipeline Report',\n  errorMessage: error.execution?.error?.message || 'Unknown error',\n  errorNode: error.execution?.lastNodeExecuted || 'Unknown node',\n  executionId: error.execution?.id || 'N/A',\n  timestamp: new Date().toISOString(),\n  executionUrl: error.execution?.url || 'N/A'\n};\n\nconst errorHTML = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;\">\n  <div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 20px; margin-bottom: 20px; border-radius: 0 6px 6px 0;\">\n    <h2 style=\"color: #991b1b; margin: 0 0 12px 0;\">Workflow Error: ${errorDetails.workflow}</h2>\n    <p style=\"margin: 0; font-size: 14px; color: #7f1d1d;\">An error occurred during the weekly pipeline report generation.</p>\n  </div>\n  <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b; width: 140px;\">Failed Node</td>\n      <td style=\"padding: 10px 12px;\">${errorDetails.errorNode}</td>\n    </tr>\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Error</td>\n      <td style=\"padding: 10px 12px; color: #dc2626;\">${errorDetails.errorMessage}</td>\n    </tr>\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution ID</td>\n      <td style=\"padding: 10px 12px;\">${errorDetails.executionId}</td>\n    </tr>\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Timestamp</td>\n      <td style=\"padding: 10px 12px;\">${errorDetails.timestamp}</td>\n    </tr>\n    <tr>\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution URL</td>\n      <td style=\"padding: 10px 12px;\"><a href=\"${errorDetails.executionUrl}\" style=\"color: #2563eb;\">${errorDetails.executionUrl}</a></td>\n    </tr>\n  </table>\n  <div style=\"margin-top: 20px; padding: 16px; background-color: #f8fafc; border-radius: 6px;\">\n    <p style=\"margin: 0; font-size: 13px; color: #94a3b8;\">This is an automated error alert from AnnMar Consulting n8n workflows. Please investigate and resolve the issue promptly.</p>\n  </div>\n</div>\n`;\n\nreturn {\n  json: {\n    subject: `[ERROR] AnnMar Weekly Report \\u2014 ${errorDetails.errorNode}`,\n    html: errorHTML\n  }\n};"
+      },
+      "id": "2d0a6f17-c3e4-4b7d-e5f2-4a9b0d1e2f36",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "3e1b7a28-d4f5-4c8e-f6a3-5b0c1e2f3a47",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        928,
+        1200
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR WEEKLY PIPELINE REPORT v2\n======================================\n\nPurpose: Generates and distributes a comprehensive\nweekly pipeline summary every Monday at 8:00 AM.\n\nv2 ENHANCEMENTS:\n+ Parallel queries (5 concurrent)\n+ Query Employers for engagement stats\n+ 4-week revenue trend with bar chart\n+ Top 5 candidates by competency score\n+ Employer engagement section\n+ Activity log entry after report\n+ Extended Google Sheets columns\n\nREQUIRED CREDENTIALS:\n  Supabase: service_role key (NOT anon key)\n  Gmail: OAuth2 for sending report + error emails\n  Google Sheets: OAuth2 for dashboard tracking\n\nWORKFLOW: 10 Main Nodes + 3 Error Nodes\n1. Schedule (Mon 8AM) -> 2-6. PARALLEL QUERIES\n   (Applications, Jobs, Placements, Candidates, Employers)\n7. Build Report -> 8. Send Report\n9. Update Dashboard Sheet -> 10. Log Report\n\nERROR CHAIN:\n11. Error Trigger -> 12. Format Error -> 13. Send Alert",
+        "height": 740,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        0
+      ],
+      "id": "4f2c8b39-e5a6-4d9f-a7b4-6c1d2f3a4b58"
+    },
+    {
+      "parameters": {
+        "content": "## DATA QUERIES (PARALLEL)\n===========================\n\nAll 5 queries run in parallel from\nthe Schedule Trigger for faster execution.\n\nQUERY APPLICATIONS:\n  Table: annmar_recr_applications\n\nQUERY JOBS:\n  Table: annmar_recr_job_openings\n\nQUERY PLACEMENTS:\n  Table: annmar_recr_placements\n\nQUERY CANDIDATES:\n  Table: annmar_recr_candidate_profiles\n\nQUERY EMPLOYERS (NEW v2):\n  Table: annmar_recr_employers\n  Used for: active/prospect/enterprise counts\n\nTROUBLESHOOTING:\n  Empty results? Check RLS / service_role key\n  Permission denied? Use service_role key",
+        "height": 640,
+        "width": 432,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        48,
+        0
+      ],
+      "id": "5a3d9c40-f6b7-4e0a-b8c5-7d2e3a4b5c69"
+    },
+    {
+      "parameters": {
+        "content": "## REPORT BUILDER\n============================\n\nBUILD REPORT (Node 6):\n  Type: JavaScript Code\n  Input: All 4 query results\n  Processing:\n    - Counts applications by 10 statuses\n    - Filters applications from last 7 days\n    - Counts open jobs (status='open')\n    - Counts available candidates\n    - Calculates weekly placement revenue\n      (first_year_base_salary * fee_percentage / 100)\n    - Calculates pipeline conversion rate\n      (placed / total applications %)\n\n  Output: Professional HTML email with:\n    - 4-card summary stats at top\n    - Revenue and pipeline metrics\n    - Full pipeline breakdown table\n    - This week's placements with fees\n    - Active jobs and candidate pool size\n    - Key metrics sidebar\n\n  Also returns structured data for\n  Google Sheets row append:\n    week_of, open_jobs, active_candidates,\n    new_applications, interviews, offers,\n    placements, total_fees, conversion_rate",
+        "height": 640,
+        "width": 432,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1584,
+        0
+      ],
+      "id": "6b4e0d51-a7c8-4f1b-c9d6-8e3f4b5c6d70"
+    },
+    {
+      "parameters": {
+        "content": "## DISTRIBUTION\n=========================\n\nSEND REPORT (Node 7):\n  Gmail node sends HTML email\n  To: admin@annmarconsulting.com\n  Subject: AnnMar Weekly Report -- Week of [date]\n  Body: Professional HTML pipeline report\n\nUPDATE DASHBOARD SHEET (Node 8):\n  Google Sheets append operation\n  Sheet tab: Weekly Dashboard\n  Columns appended:\n    week_of, open_jobs, active_candidates,\n    new_applications, interviews, offers,\n    placements, total_fees, conversion_rate\n\nPURPOSE:\n  Maintains running weekly metrics in\n  Google Sheets for trend analysis and\n  historical reporting by non-technical\n  team members.\n\nSETUP:\n  1. Create Google Sheet\n  2. Add 'Weekly Dashboard' tab\n  3. Add header row with column names\n  4. Replace SPREADSHEET_ID in node config\n  5. Connect Google Sheets OAuth2 credentials",
+        "height": 640,
+        "width": 432,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2320,
+        0
+      ],
+      "id": "7c5f1e62-b8d9-4a2c-d0e7-9f4a5c6d7e81"
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n=================\n\nPURPOSE: Catches any workflow failures\nand sends an alert email to admin.\n\nERROR TRIGGER (Node 9):\n  Activates on any node failure\n\nFORMAT ERROR (Node 10):\n  Extracts: workflow name, error message,\n  failed node, execution ID, timestamp\n  Generates error report HTML\n\nSEND ALERT (Node 11):\n  Emails error report to\n  admin@annmarconsulting.com\n\nCOMMON ERRORS:\n  Permission denied = wrong Supabase key\n  No data returned = check table names\n  Gmail 401 = reconnect OAuth2 credentials\n  Sheets 403 = check sheet sharing permissions\n  Schedule not firing = check timezone settings",
+        "height": 480,
+        "width": 400,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        48,
+        880
+      ],
+      "id": "8d6a2f73-c9e0-4b3d-e1f8-0a5b6d7e8f92"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_employers",
+        "returnAll": true
+      },
+      "id": "query-employers-v2-001",
+      "name": "Query Employers",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        544,
+        972
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "weekly_report_generated"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "report"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "=weekly-{{ $now.toISOString().split('T')[0] }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "=Weekly pipeline report generated and sent to admin."
+            }
+          ]
+        }
+      },
+      "id": "log-report-v2-002",
+      "name": "Log Report",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Query Applications",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Jobs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Placements",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Candidates",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Employers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Applications": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Jobs": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Placements": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Candidates": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Employers": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Send Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Report": {
+      "main": [
+        [
+          {
+            "node": "Update Dashboard Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Dashboard Sheet": {
+      "main": [
+        [
+          {
+            "node": "Log Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Weekly Report",
+      "id": "annmar-tag-005"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-07T21:56:50.472Z",
+  "versionId": "annmar-weekly-report-v2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  }
+}

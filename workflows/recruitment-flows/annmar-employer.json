@@ -1,0 +1,468 @@
+{
+  "name": "AnnMar Employer Onboarding",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "annmar/employer",
+        "options": {}
+      },
+      "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "name": "Webhook: New Employer",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [160, 672],
+      "webhookId": "annmar-employer"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_onboarding_task_templates",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "onboarding_type=eq.employer&is_active=eq.true"
+      },
+      "id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+      "name": "Query Onboarding Templates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const employer = $('Webhook: New Employer').first().json.body;\nconst templates = $input.all();\nconst results = [];\nconst createdDate = new Date();\n\nfor (const template of templates) {\n  const dueDate = new Date(createdDate);\n  dueDate.setDate(dueDate.getDate() + template.json.due_in_days);\n\n  results.push({\n    json: {\n      onboarding_type: 'employer',\n      reference_id: employer.employer_id,\n      task_name: template.json.task_name,\n      description: template.json.description,\n      assigned_to: template.json.assigned_to,\n      due_date: dueDate.toISOString(),\n      status: 'PENDING',\n      category: template.json.category,\n      priority: template.json.priority,\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f",
+      "name": "Generate Employer Tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [928, 672]
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_onboarding_tasks",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "onboarding_type",
+              "fieldValue": "={{ $json.onboarding_type }}"
+            },
+            {
+              "fieldId": "reference_id",
+              "fieldValue": "={{ $json.reference_id }}"
+            },
+            {
+              "fieldId": "task_name",
+              "fieldValue": "={{ $json.task_name }}"
+            },
+            {
+              "fieldId": "description",
+              "fieldValue": "={{ $json.description }}"
+            },
+            {
+              "fieldId": "assigned_to",
+              "fieldValue": "={{ $json.assigned_to }}"
+            },
+            {
+              "fieldId": "due_date",
+              "fieldValue": "={{ $json.due_date }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "={{ $json.category }}"
+            },
+            {
+              "fieldId": "priority",
+              "fieldValue": "={{ $json.priority }}"
+            }
+          ]
+        }
+      },
+      "id": "d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80",
+      "name": "Create Onboarding Tasks",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1312, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "include": "allFieldsExcept",
+        "fieldsToExclude": "id, created_at, updated_at",
+        "options": {}
+      },
+      "id": "e5f6a7b8-c9d0-4e1f-2a3b-4c5d6e7f8091",
+      "name": "Aggregate Tasks",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [1696, 672]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Employers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Webhook: New Employer').first().json.body.employer_id }}",
+            "company_name": "={{ $('Webhook: New Employer').first().json.body.company_name }}",
+            "email": "={{ $('Webhook: New Employer').first().json.body.email }}",
+            "primary_contact_name": "={{ $('Webhook: New Employer').first().json.body.primary_contact_name }}",
+            "status": "={{ $('Webhook: New Employer').first().json.body.status }}",
+            "onboarded_at": "={{ $now }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f809102",
+      "name": "Append to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2080, 672],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const employer = $('Webhook: New Employer').first().json.body;\nconst tasks = $('Aggregate Tasks').first().json.data;\nconst taskCount = tasks ? tasks.length : 0;\n\nconst emailHTML = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1e293b; background-color: #ffffff;\">\n\n  <div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 40px 32px; border-radius: 8px 8px 0 0; text-align: center;\">\n    <h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 28px; font-weight: 700; letter-spacing: -0.5px;\">AnnMar Consulting</h1>\n    <p style=\"color: #93c5fd; margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px;\">Clinical Research Recruitment</p>\n  </div>\n\n  <div style=\"padding: 40px 32px;\">\n\n    <h2 style=\"color: #0f3460; margin: 0 0 24px 0; font-size: 22px;\">Welcome to AnnMar Consulting, ${employer.primary_contact_name}!</h2>\n\n    <p style=\"font-size: 16px; line-height: 1.7; margin-bottom: 16px;\">\n      We are delighted to welcome <strong>${employer.company_name}</strong> as a new partner. AnnMar Consulting specializes in placing top-tier clinical research professionals — Clinical Research Coordinators, Data Managers, Regulatory Specialists, and more — into research sites and CROs nationwide.\n    </p>\n\n    <p style=\"font-size: 16px; line-height: 1.7; margin-bottom: 24px;\">\n      Our <strong>Consultative Edge</strong> approach means we do not simply match resumes to job descriptions. We vet every candidate against your site's SOPs, GCP compliance standards, therapeutic focus, and operational needs, then deliver a professional Vetting Memo explaining precisely why each candidate is the right fit.\n    </p>\n\n    <div style=\"background-color: #eff6ff; border-left: 4px solid #0f3460; padding: 20px 24px; margin: 24px 0; border-radius: 0 6px 6px 0;\">\n      <h3 style=\"color: #0f3460; margin: 0 0 12px 0; font-size: 16px;\">Onboarding Progress</h3>\n      <p style=\"margin: 0; font-size: 15px; line-height: 1.6;\">We have created <strong>${taskCount} onboarding task${taskCount !== 1 ? 's' : ''}</strong> to get your partnership up and running smoothly. Our team is already working through them.</p>\n    </div>\n\n    <div style=\"background-color: #f0fdf4; border: 1px solid #bbf7d0; padding: 20px 24px; margin: 24px 0; border-radius: 6px;\">\n      <h3 style=\"color: #166534; margin: 0 0 12px 0; font-size: 16px;\">Your Employer Portal</h3>\n      <p style=\"margin: 0 0 16px 0; font-size: 15px; line-height: 1.6;\">Access your dedicated portal to view vetted shortlists, review Vetting Memos, and provide feedback on candidates:</p>\n      <a href=\"https://annmar.nuworld.cloud/portal\" style=\"display: inline-block; background-color: #0f3460; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">Open Employer Portal</a>\n    </div>\n\n    <h3 style=\"color: #0f3460; margin: 32px 0 16px 0; font-size: 18px;\">Next Steps</h3>\n    <ol style=\"font-size: 15px; line-height: 2; margin: 0 0 24px 0; padding-left: 20px; color: #334155;\">\n      <li><strong>Intake Call</strong> — We will schedule a brief call to understand your site's therapeutic focus, current vacancies, and operational priorities.</li>\n      <li><strong>Service Agreement</strong> — Review and sign the AnnMar Recruitment Agreement covering our fee structure (20% contingency) and 90-Day Success Guarantee.</li>\n      <li><strong>Site Profile Collection</strong> — Share your site profile, SOPs summary, and preferred systems (Medidata, Veeva, Inform, etc.) so we can calibrate our vetting criteria.</li>\n      <li><strong>First Shortlist</strong> — Once onboarding is complete, expect your first vetted candidate shortlist within 5-7 business days.</li>\n    </ol>\n\n    <div style=\"background-color: #fefce8; border: 1px solid #fde68a; padding: 16px 24px; margin: 24px 0; border-radius: 6px;\">\n      <p style=\"margin: 0; font-size: 14px; line-height: 1.6; color: #92400e;\"><strong>Our Guarantee:</strong> Every candidate we present comes with a 90-Day Success Guarantee. If a placement does not work out within 90 days, we provide a free replacement or full fee credit.</p>\n    </div>\n\n    <div style=\"margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0;\">\n      <p style=\"font-size: 15px; line-height: 1.6; margin-bottom: 8px;\">If you have any questions, please do not hesitate to reach out. We look forward to a successful partnership.</p>\n      <p style=\"font-size: 15px; line-height: 1.6; margin: 0;\">Best regards,</p>\n      <p style=\"font-size: 15px; line-height: 1.6; margin: 4px 0 0 0;\"><strong>The AnnMar Consulting Team</strong></p>\n      <p style=\"font-size: 13px; color: #94a3b8; margin: 4px 0 0 0;\">Clinical Research Recruitment Specialists</p>\n    </div>\n\n  </div>\n\n  <div style=\"background-color: #f8fafc; padding: 20px 32px; border-radius: 0 0 8px 8px; border-top: 1px solid #e2e8f0; text-align: center;\">\n    <p style=\"margin: 0; font-size: 12px; color: #94a3b8;\">AnnMar Consulting | Clinical Research Recruitment</p>\n    <p style=\"margin: 4px 0 0 0; font-size: 12px; color: #94a3b8;\">This is an automated onboarding notification. Please do not reply directly to this email.</p>\n  </div>\n\n</div>\n`;\n\nreturn {\n  json: {\n    email: employer.email,\n    subject: `Welcome to AnnMar Consulting \\u2014 ${employer.company_name}`,\n    html: emailHTML,\n    taskCount: taskCount\n  }\n};"
+      },
+      "id": "a7b8c9d0-e1f2-4a3b-4c5d-6e7f80910213",
+      "name": "Build Welcome Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2464, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "ccList": "admin@annmarconsulting.com"
+        }
+      },
+      "id": "b8c9d0e1-f2a3-4b4c-5d6e-7f8091021324",
+      "name": "Send Welcome Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2848, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "employer_onboarded"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "employer"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Webhook: New Employer').first().json.body.employer_id }}"
+            },
+            {
+              "fieldId": "metadata",
+              "fieldValue": "={{ JSON.stringify({ company_name: $('Webhook: New Employer').first().json.body.company_name, task_count: $('Build Welcome Email').first().json.taskCount }) }}"
+            }
+          ]
+        }
+      },
+      "id": "c9d0e1f2-a3b4-4c5d-6e7f-809102132435",
+      "name": "Log Activity",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [3232, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "d0e1f2a3-b4c5-4d6e-7f80-910213243546",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [160, 1200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const error = $input.first().json;\n\nconst errorDetails = {\n  workflow: 'AnnMar Employer Onboarding',\n  errorMessage: error.execution?.error?.message || 'Unknown error',\n  errorNode: error.execution?.lastNodeExecuted || 'Unknown node',\n  executionId: error.execution?.id || 'N/A',\n  timestamp: new Date().toISOString(),\n  executionUrl: error.execution?.url || 'N/A'\n};\n\nconst errorHTML = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;\">\n  <div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 20px; margin-bottom: 20px; border-radius: 0 6px 6px 0;\">\n    <h2 style=\"color: #991b1b; margin: 0 0 12px 0;\">Workflow Error: ${errorDetails.workflow}</h2>\n    <p style=\"margin: 0; font-size: 14px; color: #7f1d1d;\">An error occurred during employer onboarding automation.</p>\n  </div>\n  <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b; width: 140px;\">Failed Node</td>\n      <td style=\"padding: 10px 12px;\">${errorDetails.errorNode}</td>\n    </tr>\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Error</td>\n      <td style=\"padding: 10px 12px; color: #dc2626;\">${errorDetails.errorMessage}</td>\n    </tr>\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution ID</td>\n      <td style=\"padding: 10px 12px;\">${errorDetails.executionId}</td>\n    </tr>\n    <tr style=\"border-bottom: 1px solid #e2e8f0;\">\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Timestamp</td>\n      <td style=\"padding: 10px 12px;\">${errorDetails.timestamp}</td>\n    </tr>\n    <tr>\n      <td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution URL</td>\n      <td style=\"padding: 10px 12px;\"><a href=\"${errorDetails.executionUrl}\" style=\"color: #2563eb;\">${errorDetails.executionUrl}</a></td>\n    </tr>\n  </table>\n  <div style=\"margin-top: 20px; padding: 16px; background-color: #f8fafc; border-radius: 6px;\">\n    <p style=\"margin: 0; font-size: 13px; color: #94a3b8;\">This is an automated error alert from AnnMar Consulting n8n workflows. Please investigate and resolve the issue promptly.</p>\n  </div>\n</div>\n`;\n\nreturn {\n  json: {\n    subject: `[ERROR] AnnMar Employer Onboarding — ${errorDetails.errorNode}`,\n    html: errorHTML\n  }\n};"
+      },
+      "id": "e1f2a3b4-c5d6-4e7f-8091-021324354657",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [544, 1200]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "f2a3b4c5-d6e7-4f80-9102-132435465768",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [928, 1200],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR EMPLOYER ONBOARDING WORKFLOW\n======================================\n\nPurpose: Automates employer onboarding when a new\nemployer is created in the AnnMar recruitment platform.\n\nSETUP CHECKLIST:\n- Supabase credentials configured (service_role key)\n- Gmail OAuth2 credentials connected\n- Google Sheets OAuth2 credentials connected\n- Employer onboarding task templates seeded in DB\n- Webhook activated and URL registered in Next.js env\n\nREQUIRED CREDENTIALS:\n  Supabase: service_role key (NOT anon key)\n  Gmail: OAuth2 for sending welcome + error emails\n  Google Sheets: OAuth2 for employer tracking sheet\n\nWORKFLOW: 9 Main Nodes + 3 Error Nodes\n1. Webhook -> 2. Query Templates -> 3. Generate Tasks\n4. Create Tasks -> 5. Aggregate -> 6. Google Sheets\n7. Build Email -> 8. Send Email -> 9. Log Activity\n\nERROR CHAIN:\n10. Error Trigger -> 11. Format Error -> 12. Send Alert\n\nTRIGGERED BY:\nPOST to /webhook/annmar/employer from Next.js API\n\nPAYLOAD:\n{ employer_id, company_name, email,\n  primary_contact_name, status }",
+        "height": 640,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-640, 0],
+      "id": "a3b4c5d6-e7f8-4091-0213-243546576879"
+    },
+    {
+      "parameters": {
+        "content": "## WEBHOOK + TEMPLATE QUERY\n===========================\n\nWEBHOOK (Node 1):\n  Method: POST\n  Path: annmar/employer\n  Payload: employer_id, company_name,\n    email, primary_contact_name, status\n  Fired by: Next.js /api/employers POST\n\nTEMPLATE QUERY (Node 2):\n  Table: annmar_recr_onboarding_task_templates\n  Filters: onboarding_type=employer, is_active=true\n  Returns: All active employer onboarding templates\n\nTROUBLESHOOTING:\n  No templates? Seed with 003_seed_task_templates.sql\n  Permission denied? Use service_role key",
+        "height": 480,
+        "width": 432,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [48, 0],
+      "id": "b4c5d6e7-f809-4102-1324-35465768798a"
+    },
+    {
+      "parameters": {
+        "content": "## TASK GENERATION + CREATION\n============================\n\nGENERATE TASKS (Node 3):\n  Type: JavaScript Code\n  Input: Webhook employer data + templates\n  Logic: For each template, calculate due_date\n    as today + template.due_in_days\n  Output: Array of task objects with:\n    onboarding_type, reference_id, task_name,\n    description, assigned_to, due_date,\n    status, category, priority\n\nCREATE TASKS (Node 4):\n  Table: annmar_recr_onboarding_tasks\n  Operation: Insert (one row per task)\n  Each task linked to employer via reference_id\n\nAGGREGATE (Node 5):\n  Combines all created tasks into single item\n  Prevents duplicate emails downstream",
+        "height": 480,
+        "width": 432,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [816, 0],
+      "id": "c5d6e7f8-0910-4213-2435-46576879809b"
+    },
+    {
+      "parameters": {
+        "content": "## GOOGLE SHEETS TRACKING\n=========================\n\nAPPEND TO SHEETS (Node 6):\n  Spreadsheet: SPREADSHEET_ID (replace)\n  Sheet tab: Employers\n  Columns mapped:\n    id, company_name, email,\n    primary_contact_name, status,\n    onboarded_at (timestamp)\n\nPURPOSE:\n  Maintains a running log of all\n  onboarded employers in Google Sheets\n  for non-technical team tracking.\n\nSETUP:\n  1. Create Google Sheet with Employers tab\n  2. Add header row with column names above\n  3. Replace SPREADSHEET_ID with actual ID\n  4. Connect Google Sheets OAuth2 credentials",
+        "height": 480,
+        "width": 368,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1584, 0],
+      "id": "d6e7f809-1021-4324-3546-5768798a0b1c"
+    },
+    {
+      "parameters": {
+        "content": "## WELCOME EMAIL\n=================\n\nBUILD EMAIL (Node 7):\n  Type: JavaScript Code\n  Generates professional HTML email with:\n  - Branded AnnMar header (deep blue gradient)\n  - Greeting with contact name + company\n  - What AnnMar does (clinical recruitment)\n  - Onboarding task count\n  - Link to employer portal\n  - Next steps: intake call, agreement,\n    site profile, first shortlist\n  - 90-Day Guarantee mention\n\nSEND EMAIL (Node 8):\n  Gmail node sends to employer email\n  Subject: Welcome to AnnMar Consulting\n  CC: admin@annmarconsulting.com\n\nLOG ACTIVITY (Node 9):\n  Records onboarding event in\n  annmar_recr_activity_log table",
+        "height": 480,
+        "width": 432,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2320, 0],
+      "id": "e7f80910-2132-4435-4657-6879809a0b1c"
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n=================\n\nPURPOSE: Catches any workflow failures\nand sends an alert email to admin.\n\nERROR TRIGGER (Node 10):\n  Activates on any node failure\n\nFORMAT ERROR (Node 11):\n  Extracts: workflow name, error message,\n  failed node, execution ID, timestamp\n  Generates error report HTML\n\nSEND ALERT (Node 12):\n  Emails error report to\n  admin@annmarconsulting.com\n\nCOMMON ERRORS:\n  Permission denied = wrong Supabase key\n  Template query empty = run seed migration\n  Gmail 401 = reconnect OAuth2 credentials\n  Sheets 403 = check sheet sharing permissions",
+        "height": 480,
+        "width": 400,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [48, 880],
+      "id": "f8091021-3243-4546-5768-798a0b1c2d3e"
+    }
+  ],
+  "connections": {
+    "Webhook: New Employer": {
+      "main": [
+        [
+          {
+            "node": "Query Onboarding Templates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Onboarding Templates": {
+      "main": [
+        [
+          {
+            "node": "Generate Employer Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Employer Tasks": {
+      "main": [
+        [
+          {
+            "node": "Create Onboarding Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Onboarding Tasks": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Tasks": {
+      "main": [
+        [
+          {
+            "node": "Append to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Build Welcome Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Welcome Email": {
+      "main": [
+        [
+          {
+            "node": "Send Welcome Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Welcome Email": {
+      "main": [
+        [
+          {
+            "node": "Log Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Employer Onboarding",
+      "id": "annmar-tag-002"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-06T00:00:00.000Z",
+  "versionId": "annmar-employer-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  }
+}

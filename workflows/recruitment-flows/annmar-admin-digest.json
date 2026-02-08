@@ -1,0 +1,245 @@
+{
+  "name": "AnnMar Admin Weekly Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 16 * * 5"
+            }
+          ]
+        }
+      },
+      "id": "ad01a1b2-c3d4-4e5f-a6b7-100000000001",
+      "name": "Friday 4pm Weekly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 672]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_users",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "role=eq.admin"
+      },
+      "id": "ad01a1b2-c3d4-4e5f-a6b7-100000000002",
+      "name": "Query Admin Users",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 480],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_applications",
+        "returnAll": true
+      },
+      "id": "ad01a1b2-c3d4-4e5f-a6b7-100000000003",
+      "name": "Query All Applications",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_candidate_profiles",
+        "returnAll": true
+      },
+      "id": "ad01a1b2-c3d4-4e5f-a6b7-100000000004",
+      "name": "Query All Candidates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 864],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_placements",
+        "returnAll": true
+      },
+      "id": "ad01a1b2-c3d4-4e5f-a6b7-100000000005",
+      "name": "Query All Placements",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 1056],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// AnnMar Admin Weekly Digest — Build Per-Admin Email HTML\n// ============================================================\n\nconst admins = $('Query Admin Users').all().map(i => i.json);\nconst applications = $('Query All Applications').all().map(i => i.json);\nconst candidates = $('Query All Candidates').all().map(i => i.json);\nconst placements = $('Query All Placements').all().map(i => i.json);\n\n// Date helpers\nconst now = new Date();\nconst sevenDaysAgo = new Date(now);\nsevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);\nconst fiveDaysAgo = new Date(now);\nfiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);\n\nconst weekOfDate = new Date(now);\nweekOfDate.setDate(weekOfDate.getDate() - weekOfDate.getDay() + 1);\nconst weekOfStr = weekOfDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });\n\nfunction formatCurrency(amount) {\n  return '$' + amount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });\n}\n\nfunction formatStatusLabel(status) {\n  return status.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');\n}\n\nfunction daysBetween(d1, d2) {\n  return Math.round((d2 - d1) / (1000 * 60 * 60 * 24));\n}\n\n// --- Shared Computations ---\n\n// Application status pipeline stages (ordered)\nconst pipelineStages = [\n  'applied', 'screening', 'shortlisted', 'submitted_to_employer',\n  'employer_reviewing', 'interview_scheduled', 'offer_extended',\n  'placed', 'rejected', 'withdrawn'\n];\n\n// Count applications by status\nconst statusCounts = {};\nfor (const s of pipelineStages) statusCounts[s] = 0;\nfor (const app of applications) {\n  if (statusCounts.hasOwnProperty(app.status)) statusCounts[app.status]++;\n}\n\n// Open jobs count (status from applications referencing job_openings — we compute from applications' unique job_ids)\n// Note: We don't query job_openings directly, so we use applications as a proxy for active pipeline\nconst activePipeline = applications.filter(a =>\n  !['placed', 'rejected', 'withdrawn'].includes(a.status)\n).length;\n\n// Placements this week\nconst placementsThisWeek = placements.filter(p => {\n  const createdAt = new Date(p.created_at || p.start_date);\n  return createdAt >= sevenDaysAgo;\n});\n\n// Weekly revenue\nlet weeklyRevenue = 0;\nfor (const p of placementsThisWeek) {\n  const fee = parseFloat(p.fee_amount) || ((parseFloat(p.first_year_base_salary) || 0) * (parseFloat(p.fee_percentage) || 20) / 100);\n  weeklyRevenue += fee;\n}\n\n// Pipeline velocity: avg days between status transitions\nfunction computeVelocity() {\n  const transitions = [\n    { from: 'applied', to: 'screening', label: 'Applied \\u2192 Screening', fromField: 'applied_at', toField: 'updated_at' },\n    { from: 'screening', to: 'shortlisted', label: 'Screening \\u2192 Shortlisted', fromField: 'applied_at', toField: 'shortlisted_at' },\n    { from: 'shortlisted', to: 'submitted_to_employer', label: 'Shortlisted \\u2192 Submitted', fromField: 'shortlisted_at', toField: 'submitted_at' }\n  ];\n\n  const results = [];\n  for (const t of transitions) {\n    const relevant = applications.filter(a => {\n      if (!a[t.fromField] || !a[t.toField]) return false;\n      const fromIdx = pipelineStages.indexOf(t.from);\n      const toIdx = pipelineStages.indexOf(t.to);\n      const currentIdx = pipelineStages.indexOf(a.status);\n      return currentIdx >= toIdx;\n    });\n\n    if (relevant.length > 0) {\n      let totalDays = 0;\n      let count = 0;\n      for (const a of relevant) {\n        if (a[t.fromField] && a[t.toField]) {\n          const days = daysBetween(new Date(a[t.fromField]), new Date(a[t.toField]));\n          if (days >= 0) {\n            totalDays += days;\n            count++;\n          }\n        }\n      }\n      results.push({\n        label: t.label,\n        avgDays: count > 0 ? (totalDays / count).toFixed(1) : 'N/A',\n        count: count\n      });\n    } else {\n      results.push({ label: t.label, avgDays: 'N/A', count: 0 });\n    }\n  }\n  return results;\n}\n\nconst velocity = computeVelocity();\n\n// Top 5 candidates by competency_score\nconst topCandidates = candidates\n  .filter(c => c.competency_score != null && c.competency_score > 0)\n  .sort((a, b) => (b.competency_score || 0) - (a.competency_score || 0))\n  .slice(0, 5);\n\n// Stale applications (>5 days without movement)\nconst staleApplications = applications.filter(a => {\n  if (['placed', 'rejected', 'withdrawn'].includes(a.status)) return false;\n  const lastUpdate = new Date(a.updated_at || a.applied_at);\n  return lastUpdate < fiveDaysAgo;\n});\n\n// Upcoming guarantee end dates (within 30 days)\nconst upcomingGuarantees = placements.filter(p => {\n  if (!p.guarantee_end_date) return false;\n  const end = new Date(p.guarantee_end_date);\n  const days = daysBetween(now, end);\n  return days >= 0 && days <= 30;\n}).sort((a, b) => new Date(a.guarantee_end_date) - new Date(b.guarantee_end_date));\n\n// Dashboard URL\nconst dashboardUrl = 'https://annmar.nuworld.cloud/dashboard';\n\n// --- Build per-admin digest emails ---\nconst output = [];\n\nfor (const admin of admins) {\n  const adminName = admin.full_name || admin.email.split('@')[0];\n  const adminEmail = admin.email;\n\n  // --- Velocity rows ---\n  let velocityRows = '';\n  for (const v of velocity) {\n    velocityRows += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n      + '<td style=\"padding: 10px 16px; font-size: 14px;\">' + v.label + '</td>'\n      + '<td style=\"padding: 10px 16px; text-align: center; font-weight: 600; color: #0f3460;\">' + v.avgDays + ' days</td>'\n      + '<td style=\"padding: 10px 16px; text-align: right; color: #64748b; font-size: 13px;\">' + v.count + ' transitions</td>'\n      + '</tr>';\n  }\n\n  // --- Top candidates rows ---\n  let topCandidateRows = '';\n  if (topCandidates.length > 0) {\n    for (let i = 0; i < topCandidates.length; i++) {\n      const c = topCandidates[i];\n      const areas = Array.isArray(c.therapeutic_areas) ? c.therapeutic_areas.join(', ') : (c.therapeutic_areas || 'N/A');\n      const score = c.competency_score || 0;\n      const barColor = score >= 80 ? '#22c55e' : score >= 60 ? '#f59e0b' : '#ef4444';\n      topCandidateRows += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n        + '<td style=\"padding: 10px 16px; font-size: 14px; font-weight: 500;\">' + (i + 1) + '. ' + (c.full_name || 'Unknown') + '</td>'\n        + '<td style=\"padding: 10px 16px; text-align: center;\">'\n        + '<span style=\"display: inline-block; background-color: ' + barColor + '; color: #fff; font-weight: 700; padding: 3px 12px; border-radius: 12px; font-size: 13px;\">' + score + '</span>'\n        + '</td>'\n        + '<td style=\"padding: 10px 16px; font-size: 13px; color: #64748b;\">' + areas + '</td>'\n        + '</tr>';\n    }\n  } else {\n    topCandidateRows = '<tr><td colspan=\"3\" style=\"padding: 16px; text-align: center; color: #94a3b8; font-style: italic;\">No scored candidates yet</td></tr>';\n  }\n\n  // --- Stale applications rows ---\n  let staleRows = '';\n  if (staleApplications.length > 0) {\n    const staleToShow = staleApplications.slice(0, 10);\n    for (const a of staleToShow) {\n      const lastUpdate = new Date(a.updated_at || a.applied_at);\n      const staleDays = daysBetween(lastUpdate, now);\n      const candidate = candidates.find(c => c.id === a.candidate_id);\n      const candidateName = candidate ? candidate.full_name : (a.candidate_id ? a.candidate_id.substring(0, 8) + '...' : 'N/A');\n      staleRows += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n        + '<td style=\"padding: 10px 16px; font-size: 14px;\">' + candidateName + '</td>'\n        + '<td style=\"padding: 10px 16px; text-align: center;\"><span style=\"display: inline-block; background-color: #fef2f2; color: #dc2626; font-weight: 600; padding: 3px 10px; border-radius: 12px; font-size: 12px;\">' + formatStatusLabel(a.status) + '</span></td>'\n        + '<td style=\"padding: 10px 16px; text-align: center; font-weight: 600; color: #dc2626;\">' + staleDays + ' days</td>'\n        + '<td style=\"padding: 10px 16px; text-align: right; font-size: 13px; color: #64748b;\">' + lastUpdate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + '</td>'\n        + '</tr>';\n    }\n    if (staleApplications.length > 10) {\n      staleRows += '<tr><td colspan=\"4\" style=\"padding: 10px 16px; text-align: center; color: #64748b; font-size: 13px;\">... and ' + (staleApplications.length - 10) + ' more</td></tr>';\n    }\n  } else {\n    staleRows = '<tr><td colspan=\"4\" style=\"padding: 16px; text-align: center; color: #22c55e; font-style: italic;\">No stale applications — pipeline is moving!</td></tr>';\n  }\n\n  // --- Guarantee end date rows ---\n  let guaranteeRows = '';\n  if (upcomingGuarantees.length > 0) {\n    for (const p of upcomingGuarantees) {\n      const end = new Date(p.guarantee_end_date);\n      const days = daysBetween(now, end);\n      const urgencyColor = days <= 7 ? '#dc2626' : days <= 14 ? '#f59e0b' : '#64748b';\n      const candidate = candidates.find(c => c.id === p.candidate_id);\n      const candidateName = candidate ? candidate.full_name : (p.candidate_id ? p.candidate_id.substring(0, 8) + '...' : 'N/A');\n      guaranteeRows += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n        + '<td style=\"padding: 10px 16px; font-size: 14px;\">' + candidateName + '</td>'\n        + '<td style=\"padding: 10px 16px; text-align: center;\">' + end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + '</td>'\n        + '<td style=\"padding: 10px 16px; text-align: right;\"><span style=\"font-weight: 700; color: ' + urgencyColor + ';\">' + days + ' days</span></td>'\n        + '</tr>';\n    }\n  } else {\n    guaranteeRows = '<tr><td colspan=\"3\" style=\"padding: 16px; text-align: center; color: #94a3b8; font-style: italic;\">No upcoming guarantee deadlines</td></tr>';\n  }\n\n  // --- Build full HTML ---\n  const emailHTML = '<div style=\"font-family: -apple-system, BlinkMacSystemFont, \\'Segoe UI\\', Roboto, \\'Helvetica Neue\\', Arial, sans-serif; max-width: 720px; margin: 0 auto; color: #1e293b; background-color: #ffffff;\">'\n\n    // Header\n    + '<div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 40px 32px; border-radius: 8px 8px 0 0; text-align: center;\">'\n    + '<h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 28px; font-weight: 700; letter-spacing: -0.5px;\">AnnMar Consulting</h1>'\n    + '<p style=\"color: #93c5fd; margin: 0 0 4px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px;\">Clinical Research Recruitment</p>'\n    + '<div style=\"margin-top: 20px; background-color: rgba(255,255,255,0.15); display: inline-block; padding: 8px 24px; border-radius: 20px;\">'\n    + '<p style=\"color: #ffffff; margin: 0; font-size: 16px; font-weight: 600;\">Weekly Admin Digest</p>'\n    + '<p style=\"color: #93c5fd; margin: 4px 0 0 0; font-size: 13px;\">Week of ' + weekOfStr + '</p>'\n    + '</div>'\n    + '</div>'\n\n    // Body\n    + '<div style=\"padding: 32px;\">'\n\n    // Personalized greeting\n    + '<p style=\"font-size: 18px; color: #1e293b; margin: 0 0 24px 0;\">Hi ' + adminName + ',</p>'\n    + '<p style=\"font-size: 14px; color: #64748b; margin: 0 0 32px 0; line-height: 1.6;\">Here\\u2019s your personalized weekly digest for the AnnMar recruitment platform. Review your pipeline health, top candidates, and action items below.</p>'\n\n    // ===== SECTION 1: Summary Cards =====\n    + '<h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Summary</h2>'\n    + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px;\">'\n    + '<tr>'\n    + '<td style=\"padding: 16px; text-align: center; background-color: #eff6ff; border-radius: 8px; width: 25%;\">'\n    + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #0f3460;\">' + statusCounts['applied'] + '</p>'\n    + '<p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Open Jobs</p>'\n    + '</td>'\n    + '<td style=\"width: 8px;\"></td>'\n    + '<td style=\"padding: 16px; text-align: center; background-color: #f0fdf4; border-radius: 8px; width: 25%;\">'\n    + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #166534;\">' + activePipeline + '</p>'\n    + '<p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Active Pipeline</p>'\n    + '</td>'\n    + '<td style=\"width: 8px;\"></td>'\n    + '<td style=\"padding: 16px; text-align: center; background-color: #fefce8; border-radius: 8px; width: 25%;\">'\n    + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #854d0e;\">' + placementsThisWeek.length + '</p>'\n    + '<p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Placements This Week</p>'\n    + '</td>'\n    + '<td style=\"width: 8px;\"></td>'\n    + '<td style=\"padding: 16px; text-align: center; background-color: #f0fdf4; border-radius: 8px; width: 25%;\">'\n    + '<p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #16a34a;\">' + formatCurrency(weeklyRevenue) + '</p>'\n    + '<p style=\"margin: 4px 0 0 0; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;\">Weekly Revenue</p>'\n    + '</td>'\n    + '</tr>'\n    + '</table>'\n\n    // ===== SECTION 2: Pipeline Velocity =====\n    + '<h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Pipeline Velocity</h2>'\n    + '<p style=\"font-size: 13px; color: #64748b; margin: 0 0 12px 0;\">Average days between pipeline stage transitions</p>'\n    + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">'\n    + '<thead>'\n    + '<tr style=\"background-color: #f8fafc;\">'\n    + '<th style=\"padding: 12px 16px; text-align: left; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Stage Transition</th>'\n    + '<th style=\"padding: 12px 16px; text-align: center; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Avg Days</th>'\n    + '<th style=\"padding: 12px 16px; text-align: right; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Sample Size</th>'\n    + '</tr>'\n    + '</thead>'\n    + '<tbody>' + velocityRows + '</tbody>'\n    + '</table>'\n\n    // ===== SECTION 3: Top 5 Candidates =====\n    + '<h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Top 5 Candidates by Competency Score</h2>'\n    + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">'\n    + '<thead>'\n    + '<tr style=\"background-color: #f8fafc;\">'\n    + '<th style=\"padding: 12px 16px; text-align: left; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Candidate</th>'\n    + '<th style=\"padding: 12px 16px; text-align: center; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Score</th>'\n    + '<th style=\"padding: 12px 16px; text-align: left; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #e2e8f0;\">Therapeutic Areas</th>'\n    + '</tr>'\n    + '</thead>'\n    + '<tbody>' + topCandidateRows + '</tbody>'\n    + '</table>'\n\n    // ===== SECTION 4: Stale Applications =====\n    + '<h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Stale Applications <span style=\"font-size: 14px; font-weight: 400; color: #64748b;\">(>5 days without movement)</span></h2>'\n    + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">'\n    + '<thead>'\n    + '<tr style=\"background-color: #fef2f2;\">'\n    + '<th style=\"padding: 12px 16px; text-align: left; font-size: 13px; color: #991b1b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #fecaca;\">Candidate</th>'\n    + '<th style=\"padding: 12px 16px; text-align: center; font-size: 13px; color: #991b1b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #fecaca;\">Status</th>'\n    + '<th style=\"padding: 12px 16px; text-align: center; font-size: 13px; color: #991b1b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #fecaca;\">Days Stale</th>'\n    + '<th style=\"padding: 12px 16px; text-align: right; font-size: 13px; color: #991b1b; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #fecaca;\">Last Updated</th>'\n    + '</tr>'\n    + '</thead>'\n    + '<tbody>' + staleRows + '</tbody>'\n    + '</table>'\n\n    // ===== SECTION 5: Upcoming Guarantee End Dates =====\n    + '<h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Upcoming Guarantee End Dates</h2>'\n    + '<p style=\"font-size: 13px; color: #64748b; margin: 0 0 12px 0;\">90-day success guarantees expiring within the next 30 days</p>'\n    + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;\">'\n    + '<thead>'\n    + '<tr style=\"background-color: #fffbeb;\">'\n    + '<th style=\"padding: 12px 16px; text-align: left; font-size: 13px; color: #92400e; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #fde68a;\">Candidate</th>'\n    + '<th style=\"padding: 12px 16px; text-align: center; font-size: 13px; color: #92400e; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #fde68a;\">Guarantee Ends</th>'\n    + '<th style=\"padding: 12px 16px; text-align: right; font-size: 13px; color: #92400e; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 2px solid #fde68a;\">Days Remaining</th>'\n    + '</tr>'\n    + '</thead>'\n    + '<tbody>' + guaranteeRows + '</tbody>'\n    + '</table>'\n\n    // ===== SECTION 6: Quick Action Links =====\n    + '<h2 style=\"color: #0f3460; margin: 0 0 16px 0; font-size: 20px; border-bottom: 2px solid #0f3460; padding-bottom: 8px;\">Quick Actions</h2>'\n    + '<table style=\"width: 100%; border-collapse: collapse; margin-bottom: 32px;\">'\n    + '<tr>'\n    + '<td style=\"padding: 8px;\">'\n    + '<a href=\"' + dashboardUrl + '\" style=\"display: block; background-color: #0f3460; color: #ffffff; text-decoration: none; padding: 14px 20px; border-radius: 8px; text-align: center; font-weight: 600; font-size: 14px;\">Open Dashboard</a>'\n    + '</td>'\n    + '<td style=\"padding: 8px;\">'\n    + '<a href=\"' + dashboardUrl + '/candidates\" style=\"display: block; background-color: #1a5276; color: #ffffff; text-decoration: none; padding: 14px 20px; border-radius: 8px; text-align: center; font-weight: 600; font-size: 14px;\">View Candidates</a>'\n    + '</td>'\n    + '<td style=\"padding: 8px;\">'\n    + '<a href=\"' + dashboardUrl + '/applications\" style=\"display: block; background-color: #1a5276; color: #ffffff; text-decoration: none; padding: 14px 20px; border-radius: 8px; text-align: center; font-weight: 600; font-size: 14px;\">View Applications</a>'\n    + '</td>'\n    + '</tr>'\n    + '<tr>'\n    + '<td style=\"padding: 8px;\">'\n    + '<a href=\"' + dashboardUrl + '/jobs\" style=\"display: block; background: linear-gradient(135deg, #0f3460, #1a5276); color: #ffffff; text-decoration: none; padding: 14px 20px; border-radius: 8px; text-align: center; font-weight: 600; font-size: 14px;\">Manage Jobs</a>'\n    + '</td>'\n    + '<td style=\"padding: 8px;\">'\n    + '<a href=\"' + dashboardUrl + '/employers\" style=\"display: block; background: linear-gradient(135deg, #0f3460, #1a5276); color: #ffffff; text-decoration: none; padding: 14px 20px; border-radius: 8px; text-align: center; font-weight: 600; font-size: 14px;\">Manage Employers</a>'\n    + '</td>'\n    + '<td style=\"padding: 8px;\">'\n    + '<a href=\"' + dashboardUrl + '/candidates/new\" style=\"display: block; background: linear-gradient(135deg, #16a34a, #15803d); color: #ffffff; text-decoration: none; padding: 14px 20px; border-radius: 8px; text-align: center; font-weight: 600; font-size: 14px;\">+ New Candidate</a>'\n    + '</td>'\n    + '</tr>'\n    + '</table>'\n\n    // Footer note\n    + '<div style=\"margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0;\">'\n    + '<p style=\"font-size: 14px; line-height: 1.6; color: #64748b; margin: 0;\">This digest is generated automatically every Friday at 4:00 PM. Data reflects all records in the AnnMar recruitment platform as of the digest generation time.</p>'\n    + '<p style=\"font-size: 14px; line-height: 1.6; margin: 12px 0 0 0;\"><strong>The AnnMar Consulting Team</strong></p>'\n    + '<p style=\"font-size: 13px; color: #94a3b8; margin: 4px 0 0 0;\">Clinical Research Recruitment Specialists</p>'\n    + '</div>'\n\n    + '</div>'\n\n    // Email footer\n    + '<div style=\"background-color: #f8fafc; padding: 20px 32px; border-radius: 0 0 8px 8px; border-top: 1px solid #e2e8f0; text-align: center;\">'\n    + '<p style=\"margin: 0; font-size: 12px; color: #94a3b8;\">AnnMar Consulting | Clinical Research Recruitment</p>'\n    + '<p style=\"margin: 4px 0 0 0; font-size: 12px; color: #94a3b8;\">This is an automated weekly admin digest. Please do not reply directly to this email.</p>'\n    + '</div>'\n\n    + '</div>';\n\n  output.push({\n    json: {\n      email: adminEmail,\n      admin_name: adminName,\n      subject: 'AnnMar Weekly Digest \\u2014 Week of ' + weekOfStr,\n      html: emailHTML,\n      week_of: weekOfStr,\n      active_pipeline: activePipeline,\n      placements_this_week: placementsThisWeek.length,\n      weekly_revenue: weeklyRevenue,\n      stale_count: staleApplications.length,\n      top_candidate: topCandidates.length > 0 ? topCandidates[0].full_name : 'N/A',\n      guarantee_alerts: upcomingGuarantees.length\n    }\n  });\n}\n\n// If no admins found, return a no-op\nif (output.length === 0) {\n  output.push({\n    json: {\n      email: '',\n      subject: '',\n      html: '',\n      skip: true,\n      reason: 'No admin users found in annmar_recr_users'\n    }\n  });\n}\n\nreturn output;"
+      },
+      "id": "ad01a1b2-c3d4-4e5f-a6b7-100000000006",
+      "name": "Build Admin Digests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1040, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "ad01a1b2-c3d4-4e5f-a6b7-100000000007",
+      "name": "Send Digest Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1424, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR ADMIN WEEKLY DIGEST\n======================================\n\nPurpose: Generates personalized weekly digest emails\nfor each AnnMar admin every Friday at 4:00 PM.\n\nAdapted from MedHub \"manager-weekly-digest\" workflow\nfor the AnnMar clinical research recruitment platform.\n\nDIGEST SECTIONS:\n1. Summary Cards: Open Jobs, Active Pipeline,\n   Placements This Week, Weekly Revenue\n2. Pipeline Velocity: avg days per stage transition\n   (applied->screening, screening->shortlisted, etc.)\n3. Top 5 Candidates by competency_score\n   (name, score, therapeutic areas)\n4. Stale Applications (>5 days without movement)\n5. Upcoming Guarantee End Dates (within 30 days)\n6. Quick Action Links to dashboard sections\n\nSETUP CHECKLIST:\n- Supabase credentials configured (service_role key)\n- Gmail OAuth2 credentials connected\n- Admin users exist in annmar_recr_users with role=admin\n- Activate the Schedule Trigger\n\nREQUIRED CREDENTIALS:\n  Supabase: service_role key (NOT anon key)\n  Gmail: OAuth2 for sending digest emails\n\nWORKFLOW: 7 Nodes\n1. Schedule (Fri 4PM) -> 2-5. Four parallel queries\n2. Query Admin Users (annmar_recr_users, role=admin)\n3. Query All Applications (annmar_recr_applications)\n4. Query All Candidates (annmar_recr_candidate_profiles)\n5. Query All Placements (annmar_recr_placements)\n6. Build Admin Digests (Code: per-admin HTML email)\n7. Send Digest Email (Gmail, loops per admin)",
+        "height": 820,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-640, 0],
+      "id": "ad01a1b2-c3d4-4e5f-a6b7-200000000001"
+    }
+  ],
+  "connections": {
+    "Friday 4pm Weekly": {
+      "main": [
+        [
+          {
+            "node": "Query Admin Users",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Applications",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Candidates",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Placements",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Admin Users": {
+      "main": [
+        [
+          {
+            "node": "Build Admin Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Applications": {
+      "main": [
+        [
+          {
+            "node": "Build Admin Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Candidates": {
+      "main": [
+        [
+          {
+            "node": "Build Admin Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Placements": {
+      "main": [
+        [
+          {
+            "node": "Build Admin Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Admin Digests": {
+      "main": [
+        [
+          {
+            "node": "Send Digest Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Weekly Digest",
+      "id": "annmar-tag-011"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-07T00:00:00.000Z",
+  "versionId": "annmar-admin-digest-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  }
+}

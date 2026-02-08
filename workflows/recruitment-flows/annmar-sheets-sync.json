@@ -1,0 +1,630 @@
+{
+  "name": "AnnMar Google Sheets Sync",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_candidate_profiles",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+      "name": "Query All Candidates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        544,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst rows = [];\n\nfor (const item of items) {\n  const d = item.json;\n  rows.push({\n    id: d.id || '',\n    full_name: d.full_name || '',\n    email: d.email || '',\n    current_role: d.current_role || '',\n    status: d.status || '',\n    clinical_exp_years: d.clinical_exp_years != null ? d.clinical_exp_years : '',\n    therapeutic_areas: Array.isArray(d.therapeutic_areas) ? d.therapeutic_areas.join(', ') : (d.therapeutic_areas || ''),\n    systems: Array.isArray(d.systems) ? d.systems.join(', ') : (d.systems || ''),\n    phase_experience: Array.isArray(d.phase_experience) ? d.phase_experience.join(', ') : (d.phase_experience || ''),\n    certifications: Array.isArray(d.certifications) ? d.certifications.join(', ') : (d.certifications || ''),\n    gcp_certified: d.gcp_certified != null ? String(d.gcp_certified) : '',\n    location: d.location || '',\n    expected_salary: d.expected_salary != null ? d.expected_salary : '',\n    interview_stage: d.interview_stage || '',\n    last_contact: d.updated_at || d.created_at || ''\n  });\n}\n\nreturn rows.map(row => ({ json: row }));"
+      },
+      "id": "c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f",
+      "name": "Format Candidates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Candidates"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "id"
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80",
+      "name": "Clear and Write Candidates Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1312,
+        672
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_employers",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "e5f6a7b8-c9d0-4e1f-2a3b-4c5d6e7f8091",
+      "name": "Query All Employers",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1696,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst rows = [];\n\nfor (const item of items) {\n  const d = item.json;\n  rows.push({\n    id: d.id || '',\n    company_name: d.company_name || '',\n    email: d.email || '',\n    primary_contact_name: d.primary_contact_name || '',\n    status: d.status || '',\n    preferred_therapeutic_areas: Array.isArray(d.preferred_therapeutic_areas) ? d.preferred_therapeutic_areas.join(', ') : (d.preferred_therapeutic_areas || ''),\n    contract_signed: d.contract_signed != null ? String(d.contract_signed) : '',\n    enterprise_rate_eligible: d.enterprise_rate_eligible != null ? String(d.enterprise_rate_eligible) : '',\n    last_touchpoint: d.updated_at || d.created_at || '',\n    next_followup: d.next_followup || ''\n  });\n}\n\nreturn rows.map(row => ({ json: row }));"
+      },
+      "id": "f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f809102",
+      "name": "Format Employers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Employers"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "id"
+          ]
+        },
+        "options": {}
+      },
+      "id": "07b8c9d0-e1f2-4a3b-4c5d-6e7f80910213",
+      "name": "Write Employers Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2464,
+        672
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_job_openings",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "18c9d0e1-f2a3-4b4c-5d6e-7f8091021324",
+      "name": "Query All Jobs",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2848,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst rows = [];\n\nfor (const item of items) {\n  const d = item.json;\n  const salaryMin = d.salary_min != null ? d.salary_min : '';\n  const salaryMax = d.salary_max != null ? d.salary_max : '';\n  let salary_range = '';\n  if (salaryMin !== '' && salaryMax !== '') {\n    salary_range = '$' + Number(salaryMin).toLocaleString('en-US') + ' - $' + Number(salaryMax).toLocaleString('en-US');\n  } else if (salaryMin !== '') {\n    salary_range = '$' + Number(salaryMin).toLocaleString('en-US') + '+';\n  } else if (salaryMax !== '') {\n    salary_range = 'Up to $' + Number(salaryMax).toLocaleString('en-US');\n  }\n\n  rows.push({\n    id: d.id || '',\n    title: d.title || '',\n    status: d.status || '',\n    therapeutic_focus: d.therapeutic_focus || '',\n    phase_required: Array.isArray(d.phase_required) ? d.phase_required.join(', ') : (d.phase_required || ''),\n    therapeutic_areas: Array.isArray(d.therapeutic_areas) ? d.therapeutic_areas.join(', ') : (d.therapeutic_areas || ''),\n    required_systems: Array.isArray(d.required_systems) ? d.required_systems.join(', ') : (d.required_systems || ''),\n    min_experience_years: d.min_experience_years != null ? d.min_experience_years : '',\n    location: d.location || '',\n    salary_range: salary_range,\n    positions_count: d.positions_count != null ? d.positions_count : '',\n    published_at: d.published_at || ''\n  });\n}\n\nreturn rows.map(row => ({ json: row }));"
+      },
+      "id": "29d0e1f2-a3b4-4c5d-6e7f-809102132435",
+      "name": "Format Jobs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3232,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Jobs"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "id"
+          ]
+        },
+        "options": {}
+      },
+      "id": "3ae1f2a3-b4c5-4d6e-7f80-910213243546",
+      "name": "Write Jobs Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3616,
+        672
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_applications",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "4bf2a3b4-c5d6-4e7f-8091-021324354657",
+      "name": "Query All Applications",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        4000,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst rows = [];\n\nfor (const item of items) {\n  const d = item.json;\n  rows.push({\n    id: d.id || '',\n    candidate_id: d.candidate_id || '',\n    job_id: d.job_id || '',\n    status: d.status || '',\n    applied_at: d.applied_at || '',\n    shortlisted_at: d.shortlisted_at || '',\n    submitted_at: d.submitted_at || '',\n    employer_feedback: d.employer_feedback || '',\n    internal_notes: d.internal_notes || ''\n  });\n}\n\nreturn rows.map(row => ({ json: row }));"
+      },
+      "id": "5ca3b4c5-d6e7-4f80-9102-132435465768",
+      "name": "Format Applications",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4384,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Applications"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "id"
+          ]
+        },
+        "options": {}
+      },
+      "id": "6db4c5d6-e7f8-4091-0213-243546576879",
+      "name": "Write Applications Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4768,
+        672
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "7ec5d6e7-f809-4102-1324-35465768798a",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        160,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const error = $input.first().json;\nconst timestamp = new Date().toISOString();\nconst workflowName = 'AnnMar Google Sheets Sync';\n\nconst nodeName = error.execution?.lastNodeExecuted || 'Unknown';\nconst errorMessage = error.execution?.error?.message || error.message || 'Unknown error';\nconst executionId = error.execution?.id || 'N/A';\n\nconst subject = `[AnnMar Sheets Sync] Error in ${nodeName}`;\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 16px; border-radius: 4px; margin-bottom: 16px;\">\n    <h2 style=\"color: #991b1b; margin: 0 0 8px 0;\">Workflow Error Alert</h2>\n    <p style=\"margin: 0; color: #7f1d1d; font-size: 14px;\">${workflowName}</p>\n  </div>\n  <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n    <tr>\n      <td style=\"padding: 8px 12px; font-weight: 600; background: #f9fafb; border: 1px solid #e5e7eb;\">Timestamp</td>\n      <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${timestamp}</td>\n    </tr>\n    <tr>\n      <td style=\"padding: 8px 12px; font-weight: 600; background: #f9fafb; border: 1px solid #e5e7eb;\">Failed Node</td>\n      <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${nodeName}</td>\n    </tr>\n    <tr>\n      <td style=\"padding: 8px 12px; font-weight: 600; background: #f9fafb; border: 1px solid #e5e7eb;\">Execution ID</td>\n      <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${executionId}</td>\n    </tr>\n    <tr>\n      <td style=\"padding: 8px 12px; font-weight: 600; background: #f9fafb; border: 1px solid #e5e7eb;\">Error</td>\n      <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb; color: #dc2626;\">${errorMessage}</td>\n    </tr>\n  </table>\n  <p style=\"margin-top: 16px; font-size: 13px; color: #6b7280;\">Check the n8n execution log for full details.</p>\n</div>\n`;\n\nreturn [{\n  json: {\n    subject: subject,\n    html: html,\n    errorNode: nodeName,\n    errorMessage: errorMessage,\n    executionId: executionId,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "8fd6e7f8-0910-4213-2435-46576879809b",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "90e7f809-1021-4324-3546-5768798090ac",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        928,
+        1200
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR GOOGLE SHEETS SYNC WORKFLOW\n======================================\n\nSyncs all AnnMar recruitment data to a Google\nSpreadsheet every 15 minutes.\n\nSPREADSHEET TABS:\n1. Candidates - All candidate profiles\n2. Employers - All employer records\n3. Jobs - All job openings\n4. Applications - All applications\n\nSETUP CHECKLIST:\n- Replace SPREADSHEET_ID with your Google Sheet ID\n- Configure Supabase credentials (service_role key)\n- Configure Google Sheets OAuth2 credentials\n- Configure Gmail OAuth2 for error alerts\n- Create spreadsheet tabs: Candidates, Employers,\n  Jobs, Applications\n- Add header rows matching field names\n\nSCHEDULE: Every 15 minutes\nERROR HANDLING: Email alert on failure",
+        "height": 520,
+        "width": 576,
+        "color": 6
+      },
+      "id": "a1f80910-2132-4435-4657-6879809a0bbd",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -592,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## CANDIDATES SYNC\n==================\n\nQuery all candidate profiles from Supabase,\nflatten array fields (therapeutic_areas,\nsystems, phase_experience, certifications)\nto comma-separated strings, then append\nto the Candidates tab.\n\nFIELDS:\nid, full_name, email, current_role, status,\nclinical_exp_years, therapeutic_areas,\nsystems, gcp_certified, location,\nexpected_salary, interview_stage,\nlast_contact",
+        "height": 400,
+        "width": 800,
+        "color": 4
+      },
+      "id": "b20a1021-3243-4546-5768-798090ab1cce",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        448,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## EMPLOYERS SYNC\n=================\n\nQuery all employer records from Supabase,\nflatten preferred_therapeutic_areas to\ncomma-separated string, then append\nto the Employers tab.\n\nFIELDS:\nid, company_name, email,\nprimary_contact_name, status,\npreferred_therapeutic_areas,\ncontract_signed, enterprise_rate_eligible,\nlast_touchpoint, next_followup",
+        "height": 400,
+        "width": 800,
+        "color": 5
+      },
+      "id": "c31b2132-4354-4657-6879-8090ab1ccd2f",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## JOBS SYNC\n============\n\nQuery all job openings from Supabase,\nflatten phase_required, therapeutic_areas,\nrequired_systems to comma-separated strings.\nFormat salary range as \"$min - $max\".\nAppend to the Jobs tab.\n\nFIELDS:\nid, title, status, therapeutic_focus,\nphase_required, required_systems,\nmin_experience_years, location,\nsalary_range, positions_count,\npublished_at",
+        "height": 400,
+        "width": 800,
+        "color": 3
+      },
+      "id": "d42c3243-5465-4768-7980-90ab1ccd2e30",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2752,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## APPLICATIONS SYNC\n====================\n\nQuery all applications from Supabase and\nmap fields directly to the Applications tab.\nNo array flattening needed for this entity.\n\nFIELDS:\nid, candidate_id, job_id, status,\napplied_at, shortlisted_at, submitted_at,\nemployer_feedback, internal_notes",
+        "height": 400,
+        "width": 800,
+        "color": 4
+      },
+      "id": "e53d4354-6576-4879-8090-ab1ccd2e3f41",
+      "name": "Sticky Note4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3904,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n================\n\nCatches any workflow errors, formats a\ndetailed HTML error report, and sends\nan email alert via Gmail.\n\nINCLUDES:\n- Timestamp\n- Failed node name\n- Execution ID\n- Error message\n\nSend alert to admin@annmarconsulting.com\n(update email address as needed)",
+        "height": 360,
+        "width": 800,
+        "color": 6
+      },
+      "id": "f64e5465-7687-4980-90ab-1ccd2e3f4052",
+      "name": "Sticky Note5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        64,
+        1000
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Query All Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Candidates": {
+      "main": [
+        [
+          {
+            "node": "Format Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Candidates": {
+      "main": [
+        [
+          {
+            "node": "Clear and Write Candidates Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear and Write Candidates Sheet": {
+      "main": [
+        [
+          {
+            "node": "Query All Employers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Employers": {
+      "main": [
+        [
+          {
+            "node": "Format Employers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Employers": {
+      "main": [
+        [
+          {
+            "node": "Write Employers Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Employers Sheet": {
+      "main": [
+        [
+          {
+            "node": "Query All Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Jobs": {
+      "main": [
+        [
+          {
+            "node": "Format Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Jobs": {
+      "main": [
+        [
+          {
+            "node": "Write Jobs Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Jobs Sheet": {
+      "main": [
+        [
+          {
+            "node": "Query All Applications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Applications": {
+      "main": [
+        [
+          {
+            "node": "Format Applications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Applications": {
+      "main": [
+        [
+          {
+            "node": "Write Applications Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "current"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruit-sheets-sync-v1"
+  },
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag"
+    },
+    {
+      "name": "Google Sheets",
+      "id": "sheets-tag"
+    },
+    {
+      "name": "Sync",
+      "id": "sync-tag"
+    }
+  ]
+}

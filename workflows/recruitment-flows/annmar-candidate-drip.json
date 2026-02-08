@@ -1,0 +1,446 @@
+{
+  "name": "AnnMar Candidate Drip Campaign",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "annmar/candidate-drip",
+        "options": {}
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000001",
+      "name": "Candidate Drip",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [160, 672],
+      "webhookId": "annmar-candidate-drip"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body;\n\nconst requiredFields = [\n  'candidate_id', 'candidate_name', 'candidate_email',\n  'job_title', 'employer_name', 'start_date', 'placement_id'\n];\n\nconst missing = requiredFields.filter(f => !body[f]);\nif (missing.length > 0) {\n  throw new Error('Missing required fields: ' + missing.join(', '));\n}\n\nconst startDate = new Date(body.start_date);\nif (isNaN(startDate.getTime())) {\n  throw new Error('start_date must be a valid ISO date');\n}\n\nconst formatDate = (d) => d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background: linear-gradient(135deg, #0f3460 0%, #16a34a 100%); padding: 32px; border-radius: 8px 8px 0 0; text-align: center;\">\n    <h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 24px; font-weight: 700;\">Congratulations!</h1>\n    <p style=\"color: #bbf7d0; margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;\">AnnMar Consulting | Clinical Research Recruitment</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">Dear ${body.candidate_name},</p>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 24px;\">\n      Welcome aboard! We are excited to confirm your placement as <strong>${body.job_title}</strong> at <strong>${body.employer_name}</strong>.\n      Your start date is <strong>${formatDate(startDate)}</strong>.\n    </p>\n\n    <div style=\"background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #166534; margin: 0 0 16px 0; font-size: 16px;\">What to Expect in Your First Week</h3>\n      <ul style=\"margin: 0; padding-left: 20px; line-height: 2; font-size: 14px; color: #374151;\">\n        <li>Complete all pre-employment documentation and onboarding forms</li>\n        <li>Meet your team and review site-specific SOPs and protocols</li>\n        <li>Familiarize yourself with the site's EDC systems and CTMS workflows</li>\n        <li>Review GCP requirements and site-specific training materials</li>\n        <li>An AnnMar consultant will be available to support your transition</li>\n      </ul>\n    </div>\n\n    <div style=\"background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 16px; margin-bottom: 24px; border-radius: 4px;\">\n      <p style=\"margin: 0; font-size: 14px; line-height: 1.6; color: #1e40af;\">\n        <strong>Need anything?</strong> Your AnnMar recruitment consultant is here for you throughout your onboarding and beyond. Do not hesitate to reach out with questions.\n      </p>\n    </div>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin: 24px 0 0 0;\">Warm regards,<br><strong>AnnMar Consulting</strong><br><span style=\"color: #6b7280; font-size: 14px;\">Clinical Research Recruitment</span></p>\n  </div>\n</div>\n`;\n\nreturn [\n  {\n    json: {\n      candidate_id: body.candidate_id,\n      candidate_name: body.candidate_name,\n      candidate_email: body.candidate_email,\n      job_title: body.job_title,\n      employer_name: body.employer_name,\n      start_date: body.start_date,\n      placement_id: body.placement_id,\n      email_to: body.candidate_email,\n      email_subject: 'Congratulations on Your New Role as ' + body.job_title + ' at ' + body.employer_name,\n      email_html: html\n    }\n  }\n];"
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000002",
+      "name": "Build Congratulations Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [544, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_html }}",
+        "options": {
+          "ccList": "admin@annmarconsulting.com"
+        }
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000003",
+      "name": "Send Congratulations Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [928, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 7,
+        "unit": "days"
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000004",
+      "name": "Wait 7 Days",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1312, 672]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Build Congratulations Email').first().json;\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background: linear-gradient(135deg, #0f3460 0%, #005A9C 100%); padding: 32px; border-radius: 8px 8px 0 0; text-align: center;\">\n    <h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 24px; font-weight: 700;\">First Week Check-In</h1>\n    <p style=\"color: #93c5fd; margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;\">AnnMar Consulting | Clinical Research Recruitment</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 16px;\">Dear ${data.candidate_name},</p>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 24px;\">\n      How is your first week going at <strong>${data.employer_name}</strong>? We hope you are settling in well as the new <strong>${data.job_title}</strong>.\n    </p>\n\n    <div style=\"background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #1e40af; margin: 0 0 16px 0; font-size: 16px;\">We Are Here to Support Your Transition</h3>\n      <p style=\"margin: 0; font-size: 14px; line-height: 1.8; color: #374151;\">\n        Starting a new clinical research role comes with a learning curve. Whether you have questions about site-specific protocols, EDC system navigation, regulatory requirements, or team dynamics, your AnnMar consultant is just a call or email away.\n      </p>\n    </div>\n\n    <div style=\"background-color: #f0f9ff; border-left: 4px solid #005A9C; padding: 16px; margin-bottom: 24px; border-radius: 4px;\">\n      <p style=\"margin: 0; font-size: 14px; line-height: 1.6; color: #0c4a6e;\">\n        <strong>Quick Tip:</strong> Take notes during your first few weeks. Document SOPs, key contacts, and system workflows. This will pay dividends as you ramp up and demonstrate your thoroughness to the site team.\n      </p>\n    </div>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin-bottom: 8px;\">We would love to hear how things are going. Feel free to reply to this email or reach out to us directly.</p>\n\n    <p style=\"font-size: 16px; line-height: 1.6; margin: 24px 0 0 0;\">Warm regards,<br><strong>AnnMar Consulting</strong><br><span style=\"color: #6b7280; font-size: 14px;\">Clinical Research Recruitment</span></p>\n  </div>\n</div>\n`;\n\nreturn [\n  {\n    json: {\n      ...data,\n      email_to: data.candidate_email,\n      email_subject: 'How Is Your First Week Going, ' + data.candidate_name + '?',\n      email_html: html\n    }\n  }\n];"
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000005",
+      "name": "Build Check-in Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1696, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_html }}",
+        "options": {
+          "ccList": "admin@annmarconsulting.com"
+        }
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000006",
+      "name": "Send Check-in Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2080, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 23,
+        "unit": "days"
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000007",
+      "name": "Wait 23 Days",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2464, 672]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Build Congratulations Email').first().json;\n\nconst startDate = new Date(data.start_date);\nconst thirtyDayDate = new Date(startDate);\nthirtyDayDate.setDate(thirtyDayDate.getDate() + 30);\nconst formatDate = (d) => d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 32px; border-radius: 8px 8px 0 0; text-align: center;\">\n    <h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 24px; font-weight: 700;\">30-Day Check-In Reminder</h1>\n    <p style=\"color: #93c5fd; margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;\">AnnMar Consulting | Internal Admin Alert</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <div style=\"background-color: #fef3c7; border: 1px solid #fde68a; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #92400e; margin: 0 0 8px 0; font-size: 16px;\">Action Required</h3>\n      <p style=\"margin: 0; font-size: 14px; line-height: 1.6; color: #78350f;\">\n        The 30-day check-in is due for the placement below. Please contact the candidate and update the placement record in the dashboard.\n      </p>\n    </div>\n\n    <div style=\"background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #1e3a5f; margin: 0 0 16px 0; font-size: 16px;\">Placement Details</h3>\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n        <tr><td style=\"padding: 8px 0; color: #6b7280; width: 140px;\">Candidate</td><td style=\"padding: 8px 0; font-weight: 600;\">${data.candidate_name}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">Position</td><td style=\"padding: 8px 0; font-weight: 600;\">${data.job_title}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">Employer</td><td style=\"padding: 8px 0; font-weight: 600;\">${data.employer_name}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">Start Date</td><td style=\"padding: 8px 0; font-weight: 600;\">${formatDate(startDate)}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">30-Day Mark</td><td style=\"padding: 8px 0; font-weight: 600;\">${formatDate(thirtyDayDate)}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">Placement ID</td><td style=\"padding: 8px 0; font-family: monospace; font-size: 13px;\">${data.placement_id}</td></tr>\n      </table>\n    </div>\n\n    <div style=\"background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 16px; margin-bottom: 24px; border-radius: 4px;\">\n      <h4 style=\"color: #1e40af; margin: 0 0 8px 0; font-size: 14px;\">Check-In Checklist</h4>\n      <ul style=\"margin: 0; padding-left: 20px; line-height: 2; font-size: 14px; color: #374151;\">\n        <li>Contact candidate to assess satisfaction and onboarding progress</li>\n        <li>Verify GCP training and site-specific protocol compliance</li>\n        <li>Note any operational concerns or gaps</li>\n        <li>Update <code>check_in_30_day</code> field in the placement record</li>\n        <li>Document notes in the dashboard</li>\n      </ul>\n    </div>\n\n    <div style=\"text-align: center; margin-top: 24px;\">\n      <a href=\"https://annmar.nuworld.cloud/dashboard\" style=\"display: inline-block; background-color: #0f3460; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">Open Dashboard</a>\n    </div>\n\n    <p style=\"font-size: 14px; line-height: 1.6; margin: 24px 0 0 0; color: #9ca3af; text-align: center;\">This is an automated admin reminder from the AnnMar Candidate Drip Campaign workflow.</p>\n  </div>\n</div>\n`;\n\nreturn [\n  {\n    json: {\n      ...data,\n      email_to: 'admin@annmarconsulting.com',\n      email_subject: '30-Day Check-In Due: ' + data.candidate_name + ' at ' + data.employer_name,\n      email_html: html\n    }\n  }\n];"
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000008",
+      "name": "Build 30-Day Admin Reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2848, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_html }}",
+        "options": {}
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000009",
+      "name": "Send 30-Day Reminder",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [3232, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 60,
+        "unit": "days"
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000010",
+      "name": "Wait 60 Days",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [3616, 672]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Build Congratulations Email').first().json;\n\nconst startDate = new Date(data.start_date);\nconst ninetyDayDate = new Date(startDate);\nninetyDayDate.setDate(ninetyDayDate.getDate() + 90);\nconst formatDate = (d) => d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background: linear-gradient(135deg, #0f3460 0%, #d97706 100%); padding: 32px; border-radius: 8px 8px 0 0; text-align: center;\">\n    <h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 24px; font-weight: 700;\">90-Day Guarantee Period Complete</h1>\n    <p style=\"color: #fde68a; margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;\">AnnMar Consulting | Clinical Research Recruitment</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <div style=\"background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #92400e; margin: 0 0 8px 0; font-size: 16px;\">Guarantee Period Has Ended</h3>\n      <p style=\"margin: 0; font-size: 14px; line-height: 1.6; color: #78350f;\">\n        The 90-day success guarantee for the placement below has concluded. A final check-in with the candidate and employer is required.\n      </p>\n    </div>\n\n    <div style=\"background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px;\">\n      <h3 style=\"color: #1e3a5f; margin: 0 0 16px 0; font-size: 16px;\">Placement Summary</h3>\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n        <tr><td style=\"padding: 8px 0; color: #6b7280; width: 140px;\">Candidate</td><td style=\"padding: 8px 0; font-weight: 600;\">${data.candidate_name}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">Position</td><td style=\"padding: 8px 0; font-weight: 600;\">${data.job_title}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">Employer</td><td style=\"padding: 8px 0; font-weight: 600;\">${data.employer_name}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">Start Date</td><td style=\"padding: 8px 0; font-weight: 600;\">${formatDate(startDate)}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">Guarantee End</td><td style=\"padding: 8px 0; font-weight: 600; color: #d97706;\">${formatDate(ninetyDayDate)}</td></tr>\n        <tr><td style=\"padding: 8px 0; color: #6b7280;\">Placement ID</td><td style=\"padding: 8px 0; font-family: monospace; font-size: 13px;\">${data.placement_id}</td></tr>\n      </table>\n    </div>\n\n    <div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 16px; margin-bottom: 24px; border-radius: 4px;\">\n      <h4 style=\"color: #991b1b; margin: 0 0 8px 0; font-size: 14px;\">Final Check-In Required</h4>\n      <ul style=\"margin: 0; padding-left: 20px; line-height: 2; font-size: 14px; color: #374151;\">\n        <li>Contact candidate for final satisfaction assessment</li>\n        <li>Confirm with employer that placement is successful</li>\n        <li>Update <code>check_in_90_day</code> field in the placement record</li>\n        <li>Update placement status from <code>active</code> to <code>completed</code> if confirmed</li>\n        <li>Verify all invoicing and payment records are up to date</li>\n      </ul>\n    </div>\n\n    <div style=\"background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; margin-bottom: 24px; text-align: center;\">\n      <p style=\"margin: 0; font-size: 14px; color: #166534;\">\n        <strong>Note:</strong> After the guarantee period, AnnMar's 12-month candidate ownership period remains in effect.\n      </p>\n    </div>\n\n    <div style=\"text-align: center; margin-top: 24px;\">\n      <a href=\"https://annmar.nuworld.cloud/dashboard\" style=\"display: inline-block; background-color: #0f3460; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">Open Dashboard</a>\n    </div>\n\n    <p style=\"font-size: 14px; line-height: 1.6; margin: 24px 0 0 0; color: #9ca3af; text-align: center;\">This is an automated notification from the AnnMar Candidate Drip Campaign workflow.</p>\n  </div>\n</div>\n`;\n\nreturn [\n  {\n    json: {\n      ...data,\n      email_to: 'admin@annmarconsulting.com',\n      email_subject: '90-Day Guarantee Complete: ' + data.candidate_name + ' at ' + data.employer_name + ' — Final Check-In Required',\n      email_html: html\n    }\n  }\n];"
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000011",
+      "name": "Build 90-Day Guarantee Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4000, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_html }}",
+        "options": {
+          "ccList": "admin@annmarconsulting.com"
+        }
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000012",
+      "name": "Send 90-Day Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [4384, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "candidate_drip_completed"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "placement"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Build Congratulations Email').first().json.placement_id }}"
+            },
+            {
+              "fieldId": "metadata",
+              "fieldValue": "={{ JSON.stringify({ candidate_id: $('Build Congratulations Email').first().json.candidate_id, candidate_name: $('Build Congratulations Email').first().json.candidate_name, employer_name: $('Build Congratulations Email').first().json.employer_name, job_title: $('Build Congratulations Email').first().json.job_title, emails_sent: ['congratulations', 'day7_checkin', 'day30_admin_reminder', 'day90_guarantee'], completed_at: new Date().toISOString() }) }}"
+            }
+          ]
+        }
+      },
+      "id": "d4e5f6a7-2001-4b1e-c6f7-000000000013",
+      "name": "Log Activity",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [4768, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR CANDIDATE DRIP CAMPAIGN\n====================================\n\nMulti-step email drip for placed candidates\nusing Wait nodes. Spans 90 days from placement.\n\nEMAIL SEQUENCE:\n  Day 0:  Congratulations (green #16a34a header)\n  Day 7:  First week check-in (blue #005A9C header)\n  Day 30: Admin reminder (internal, to admin)\n  Day 90: Guarantee end notification (amber #d97706)\n\nWAIT NODE EXECUTION MODE:\n  This workflow uses n8n Wait nodes which\n  REQUIRE the workflow to run in \"production\"\n  mode (not manual/test mode). Wait nodes\n  pause execution and resume after the\n  specified duration. The workflow execution\n  data is persisted in the n8n database.\n\n  IMPORTANT: For Wait nodes to function:\n  1. The workflow must be ACTIVE (toggled on)\n  2. n8n must be running continuously\n  3. Executions must NOT be set to expire\n     before the Wait duration completes\n  4. Use \"webhook\" mode for initial trigger\n\nSETUP CHECKLIST:\n  - Supabase credentials (service_role key)\n  - Gmail OAuth2 credentials connected\n  - Webhook URL configured in Next.js\n  - Activate workflow in production mode\n\nWORKFLOW: 13 Main Nodes\n  1. Webhook: Candidate Drip (POST)\n  2. Build Congratulations Email\n  3. Send Congratulations Email\n  4. Wait 7 Days\n  5. Build Check-in Email\n  6. Send Check-in Email\n  7. Wait 23 Days (total Day 30)\n  8. Build 30-Day Admin Reminder\n  9. Send 30-Day Reminder\n  10. Wait 60 Days (total Day 90)\n  11. Build 90-Day Guarantee Email\n  12. Send 90-Day Email\n  13. Log Activity",
+        "height": 920,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-640, 0],
+      "id": "d4e5f6a7-2001-4b1e-c6f7-100000000001",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## WEBHOOK PAYLOAD\n===================\n\nHTTP Method: POST\nPath: annmar/candidate-drip\n\nREQUIRED FIELDS:\n  - candidate_id (UUID)\n  - candidate_name (string)\n  - candidate_email (string)\n  - job_title (string)\n  - employer_name (string)\n  - start_date (ISO date)\n  - placement_id (UUID)\n\nTriggered from Next.js when a\nnew placement is created or\nmanually via admin action.\n\nENV VAR (add to .env):\nN8N_WEBHOOK_CANDIDATE_DRIP=\nhttps://your-n8n/webhook/\nannmar/candidate-drip",
+        "height": 480,
+        "width": 352,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "id": "d4e5f6a7-2001-4b1e-c6f7-100000000002",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## DAY 0: CONGRATULATIONS\n=========================\n\nSent immediately on webhook trigger.\n\nHEADER: Green gradient (#16a34a)\nTO: candidate_email\nCC: admin@annmarconsulting.com\n\nCONTENT:\n  - Welcome message with start date\n  - First week expectations checklist\n  - SOP/EDC/GCP onboarding guidance\n  - AnnMar consultant support note\n\nBRANDING: AnnMar clinical blue\nbase with green accent for\ncongratulatory tone.",
+        "height": 400,
+        "width": 352,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [368, 0],
+      "id": "d4e5f6a7-2001-4b1e-c6f7-100000000003",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## DAY 7: FIRST WEEK CHECK-IN\n==============================\n\nSent 7 days after Day 0 email.\n\nWAIT: 7 days (Wait node)\nHEADER: Blue gradient (#005A9C)\nTO: candidate_email\nCC: admin@annmarconsulting.com\n\nCONTENT:\n  - How is your first week going?\n  - Support transition reminder\n  - Clinical research onboarding tips\n  - Invitation to reply with feedback\n\nPURPOSE: Early touchpoint to\nidentify any issues before they\nbecome problems. Reduces risk\nof early departure (protects\n90-day guarantee).",
+        "height": 440,
+        "width": 384,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1200, 0],
+      "id": "d4e5f6a7-2001-4b1e-c6f7-100000000004",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## DAY 30: ADMIN REMINDER\n=========================\n\nSent 23 days after Day 7 (total: Day 30).\n\nWAIT: 23 days (Wait node)\nTO: admin@annmarconsulting.com\n(Internal admin email only)\n\nCONTENT:\n  - Placement details summary\n  - 30-day check-in checklist\n  - Link to dashboard\n  - Instruction to update\n    check_in_30_day field\n\nTABLE: annmar_recr_placements\nFIELD: check_in_30_day (boolean)\n\nPURPOSE: Ensure admin performs\nthe contractual 30-day check-in\nwith the placed candidate.",
+        "height": 440,
+        "width": 384,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2752, 0],
+      "id": "d4e5f6a7-2001-4b1e-c6f7-100000000005",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "## DAY 90: GUARANTEE END\n=========================\n\nSent 60 days after Day 30 (total: Day 90).\n\nWAIT: 60 days (Wait node)\nHEADER: Amber gradient (#d97706)\nTO: admin@annmarconsulting.com\nCC: admin@annmarconsulting.com\n\nCONTENT:\n  - Guarantee period has ended\n  - Placement summary with dates\n  - Final check-in checklist\n  - Update placement status\n  - Verify invoicing/payment\n  - 12-month ownership reminder\n\nBUSINESS RULE:\n  90-Day Success Guarantee:\n  Free replacement or full fee\n  credit if hire leaves within\n  90 days. After Day 90, the\n  guarantee obligation ends but\n  12-month ownership continues.\n\nACTIVITY LOG:\n  After this final email, the\n  workflow logs the complete\n  drip sequence to\n  annmar_recr_activity_log.",
+        "height": 600,
+        "width": 384,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [3900, 0],
+      "id": "d4e5f6a7-2001-4b1e-c6f7-100000000006",
+      "name": "Sticky Note5"
+    }
+  ],
+  "connections": {
+    "Candidate Drip": {
+      "main": [
+        [
+          {
+            "node": "Build Congratulations Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Congratulations Email": {
+      "main": [
+        [
+          {
+            "node": "Send Congratulations Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Congratulations Email": {
+      "main": [
+        [
+          {
+            "node": "Wait 7 Days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 7 Days": {
+      "main": [
+        [
+          {
+            "node": "Build Check-in Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Check-in Email": {
+      "main": [
+        [
+          {
+            "node": "Send Check-in Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Check-in Email": {
+      "main": [
+        [
+          {
+            "node": "Wait 23 Days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 23 Days": {
+      "main": [
+        [
+          {
+            "node": "Build 30-Day Admin Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build 30-Day Admin Reminder": {
+      "main": [
+        [
+          {
+            "node": "Send 30-Day Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send 30-Day Reminder": {
+      "main": [
+        [
+          {
+            "node": "Wait 60 Days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 60 Days": {
+      "main": [
+        [
+          {
+            "node": "Build 90-Day Guarantee Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build 90-Day Guarantee Email": {
+      "main": [
+        [
+          {
+            "node": "Send 90-Day Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send 90-Day Email": {
+      "main": [
+        [
+          {
+            "node": "Log Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Drip Campaign",
+      "id": "annmar-tag-012"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-07T00:00:00.000Z",
+  "versionId": "annmar-candidate-drip-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  }
+}

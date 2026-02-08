@@ -1,0 +1,403 @@
+{
+  "name": "AnnMar Guarantee & Ownership Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "f3a81c2d-9e47-4b6a-8d15-c7e920f4b1a3",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 672]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_placements",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "status=in.(active,in_guarantee)"
+      },
+      "id": "a4b92d3e-1f58-4c7b-9e26-d8fa31b5c2d4",
+      "name": "Query Active Placements",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [544, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const placements = $input.all();\nconst today = new Date();\nconst alerts = [];\n\nfor (const p of placements) {\n  const d = p.json;\n\n  if (d.guarantee_end_date) {\n    const end = new Date(d.guarantee_end_date);\n    const days = Math.ceil((end - today) / (1000 * 60 * 60 * 24));\n    if (days <= 7 && days > 0) {\n      alerts.push({ type: 'guarantee_ending', placement_id: d.id, candidate_id: d.candidate_id, employer_id: d.employer_id, days_remaining: days, date: d.guarantee_end_date });\n    }\n  }\n\n  if (d.ownership_end_date) {\n    const end = new Date(d.ownership_end_date);\n    const days = Math.ceil((end - today) / (1000 * 60 * 60 * 24));\n    if (days <= 30 && days > 0) {\n      alerts.push({ type: 'ownership_ending', placement_id: d.id, candidate_id: d.candidate_id, days_remaining: days, date: d.ownership_end_date });\n    }\n  }\n\n  if (d.payment_due_date && !d.payment_received_date) {\n    const due = new Date(d.payment_due_date);\n    if (today > due) {\n      const overdue = Math.ceil((today - due) / (1000 * 60 * 60 * 24));\n      alerts.push({ type: 'payment_overdue', placement_id: d.id, employer_id: d.employer_id, days_overdue: overdue, date: d.payment_due_date });\n    }\n  }\n\n  if (d.thirty_day_checkin_date && !d.thirty_day_checkin_notes) {\n    const dt = new Date(d.thirty_day_checkin_date);\n    const days = Math.ceil((dt - today) / (1000 * 60 * 60 * 24));\n    if (days <= 3 && days >= -3) {\n      alerts.push({ type: 'checkin_30_day', placement_id: d.id, candidate_id: d.candidate_id, date: d.thirty_day_checkin_date });\n    }\n  }\n\n  if (d.ninety_day_checkin_date && !d.ninety_day_checkin_notes) {\n    const dt = new Date(d.ninety_day_checkin_date);\n    const days = Math.ceil((dt - today) / (1000 * 60 * 60 * 24));\n    if (days <= 3 && days >= -3) {\n      alerts.push({ type: 'checkin_90_day', placement_id: d.id, candidate_id: d.candidate_id, date: d.ninety_day_checkin_date });\n    }\n  }\n}\n\nreturn { json: { alerts, hasAlerts: alerts.length > 0, count: alerts.length } };"
+      },
+      "id": "b5ca3e4f-2069-4d8c-af37-e9fb42c6d3e5",
+      "name": "Check Deadlines",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [928, 672]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c6db4f50-317a-4e9d-b048-fab053d7e4f6",
+              "leftValue": "={{ $json.hasAlerts }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c6db4f50-317a-4e9d-b048-fab053d7e4f6",
+      "name": "IF: Any Alerts",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1312, 672]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst alerts = data.alerts;\nconst count = data.count;\n\nconst typeLabels = {\n  guarantee_ending: '90-Day Guarantee Ending',\n  ownership_ending: '12-Month Ownership Ending',\n  payment_overdue: 'Payment Overdue',\n  checkin_30_day: '30-Day Check-In Due',\n  checkin_90_day: '90-Day Check-In Due'\n};\n\nconst typeColors = {\n  guarantee_ending: { bg: '#fef2f2', border: '#dc2626', text: '#991b1b' },\n  ownership_ending: { bg: '#fffbeb', border: '#d97706', text: '#92400e' },\n  payment_overdue: { bg: '#fef2f2', border: '#dc2626', text: '#991b1b' },\n  checkin_30_day: { bg: '#eff6ff', border: '#2563eb', text: '#1e40af' },\n  checkin_90_day: { bg: '#f0fdf4', border: '#16a34a', text: '#166534' }\n};\n\nconst grouped = {};\nfor (const alert of alerts) {\n  if (!grouped[alert.type]) grouped[alert.type] = [];\n  grouped[alert.type].push(alert);\n}\n\nlet sectionsHTML = '';\nfor (const [type, items] of Object.entries(grouped)) {\n  const colors = typeColors[type] || { bg: '#f8fafc', border: '#94a3b8', text: '#334155' };\n  const label = typeLabels[type] || type;\n\n  let rowsHTML = '';\n  for (const item of items) {\n    let detail = '';\n    if (item.days_remaining !== undefined) detail = item.days_remaining + ' days remaining';\n    if (item.days_overdue !== undefined) detail = item.days_overdue + ' days overdue';\n    if (type === 'checkin_30_day' || type === 'checkin_90_day') detail = 'Due: ' + item.date;\n\n    rowsHTML += '<tr style=\"border-bottom: 1px solid #e2e8f0;\">';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + item.placement_id + '</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + (item.candidate_id || item.employer_id || 'N/A') + '</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + detail + '</td>';\n    rowsHTML += '<td style=\"padding: 10px 12px; font-size: 14px;\">' + item.date + '</td>';\n    rowsHTML += '</tr>';\n  }\n\n  sectionsHTML += '<div style=\"margin-bottom: 24px;\">';\n  sectionsHTML += '<div style=\"background-color: ' + colors.bg + '; border-left: 4px solid ' + colors.border + '; padding: 12px 16px; border-radius: 0 6px 6px 0; margin-bottom: 8px;\">';\n  sectionsHTML += '<h3 style=\"color: ' + colors.text + '; margin: 0; font-size: 16px;\">' + label + ' (' + items.length + ')</h3>';\n  sectionsHTML += '</div>';\n  sectionsHTML += '<table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">';\n  sectionsHTML += '<thead><tr style=\"background-color: #f8fafc;\">';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #64748b;\">Placement ID</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #64748b;\">Related ID</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #64748b;\">Detail</th>';\n  sectionsHTML += '<th style=\"padding: 10px 12px; text-align: left; font-weight: 600; color: #64748b;\">Date</th>';\n  sectionsHTML += '</tr></thead>';\n  sectionsHTML += '<tbody>' + rowsHTML + '</tbody>';\n  sectionsHTML += '</table>';\n  sectionsHTML += '</div>';\n}\n\nconst emailHTML = '<div style=\"font-family: -apple-system, BlinkMacSystemFont, \\'Segoe UI\\', Roboto, \\'Helvetica Neue\\', Arial, sans-serif; max-width: 720px; margin: 0 auto; color: #1e293b; background-color: #ffffff;\">'\n  + '<div style=\"background: linear-gradient(135deg, #0f3460 0%, #1a5276 100%); padding: 32px; border-radius: 8px 8px 0 0; text-align: center;\">'\n  + '<h1 style=\"color: #ffffff; margin: 0 0 8px 0; font-size: 24px; font-weight: 700;\">AnnMar Consulting</h1>'\n  + '<p style=\"color: #93c5fd; margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;\">Daily Guarantee & Ownership Monitor</p>'\n  + '</div>'\n  + '<div style=\"padding: 32px;\">'\n  + '<div style=\"background-color: #fef2f2; border: 1px solid #fecaca; padding: 16px 20px; margin-bottom: 24px; border-radius: 6px;\">'\n  + '<p style=\"margin: 0; font-size: 16px; font-weight: 600; color: #991b1b;\">'\n  + count + ' alert' + (count !== 1 ? 's' : '') + ' need' + (count === 1 ? 's' : '') + ' your attention today'\n  + '</p>'\n  + '</div>'\n  + sectionsHTML\n  + '<div style=\"margin-top: 32px; padding-top: 20px; border-top: 1px solid #e2e8f0; text-align: center;\">'\n  + '<a href=\"https://annmar.nuworld.cloud/dashboard\" style=\"display: inline-block; background-color: #0f3460; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">Open Dashboard</a>'\n  + '</div>'\n  + '</div>'\n  + '<div style=\"background-color: #f8fafc; padding: 16px 32px; border-radius: 0 0 8px 8px; border-top: 1px solid #e2e8f0; text-align: center;\">'\n  + '<p style=\"margin: 0; font-size: 12px; color: #94a3b8;\">AnnMar Consulting | Clinical Research Recruitment</p>'\n  + '<p style=\"margin: 4px 0 0 0; font-size: 12px; color: #94a3b8;\">This is an automated daily monitoring alert. Please do not reply directly to this email.</p>'\n  + '</div>'\n  + '</div>';\n\nreturn {\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: 'AnnMar Daily Alert: ' + count + ' item' + (count !== 1 ? 's' : '') + ' need' + (count === 1 ? 's' : '') + ' attention',\n    html: emailHTML\n  }\n};"
+      },
+      "id": "d7ec5061-4170-4e9e-c159-fa0c53d8e4f7",
+      "name": "Build Alert Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1696, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "e8fd6172-528b-4faf-d26a-0b1d64e9f508",
+      "name": "Send Alert Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2080, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Guarantees"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "date": "={{ $now }}",
+            "type": "={{ $('Build Alert Email').first().json.email ? 'digest_sent' : 'no_alerts' }}",
+            "placement_id": "=all",
+            "details": "={{ 'Alert count: ' + $('Check Deadlines').first().json.count + ' | Types: ' + $('Check Deadlines').first().json.alerts.map(a => a.type).filter((v, i, s) => s.indexOf(v) === i).join(', ') }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "f90e7283-639c-4a0b-e37b-1c2e75faf619",
+      "name": "Append to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2464, 672],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "guarantee_check"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "system"
+            },
+            {
+              "fieldId": "metadata",
+              "fieldValue": "={{ JSON.stringify({ alert_count: $('Check Deadlines').first().json.count, types: $('Check Deadlines').first().json.alerts.map(a => a.type).filter((v, i, s) => s.indexOf(v) === i), run_date: new Date().toISOString() }) }}"
+            }
+          ]
+        }
+      },
+      "id": "0a1f8394-74ad-4b1c-f48c-2d3f86a0b72a",
+      "name": "Log Activity",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2848, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "1b20a4a5-85be-4c2d-058d-3e4097b1c83b",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [160, 1200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const error = $input.first().json;\n\nconst errorDetails = {\n  workflow: 'AnnMar Guarantee & Ownership Monitor',\n  errorMessage: error.execution?.error?.message || 'Unknown error',\n  errorNode: error.execution?.lastNodeExecuted || 'Unknown node',\n  executionId: error.execution?.id || 'N/A',\n  timestamp: new Date().toISOString(),\n  executionUrl: error.execution?.url || 'N/A'\n};\n\nconst errorHTML = '<div style=\"font-family: -apple-system, BlinkMacSystemFont, \\'Segoe UI\\', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;\">'\n  + '<div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 20px; margin-bottom: 20px; border-radius: 0 6px 6px 0;\">'\n  + '<h2 style=\"color: #991b1b; margin: 0 0 12px 0;\">Workflow Error: ' + errorDetails.workflow + '</h2>'\n  + '<p style=\"margin: 0; font-size: 14px; color: #7f1d1d;\">An error occurred during the daily guarantee and ownership monitoring run.</p>'\n  + '</div>'\n  + '<table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b; width: 140px;\">Failed Node</td>'\n  + '<td style=\"padding: 10px 12px;\">' + errorDetails.errorNode + '</td>'\n  + '</tr>'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Error</td>'\n  + '<td style=\"padding: 10px 12px; color: #dc2626;\">' + errorDetails.errorMessage + '</td>'\n  + '</tr>'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution ID</td>'\n  + '<td style=\"padding: 10px 12px;\">' + errorDetails.executionId + '</td>'\n  + '</tr>'\n  + '<tr style=\"border-bottom: 1px solid #e2e8f0;\">'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Timestamp</td>'\n  + '<td style=\"padding: 10px 12px;\">' + errorDetails.timestamp + '</td>'\n  + '</tr>'\n  + '<tr>'\n  + '<td style=\"padding: 10px 12px; font-weight: 600; color: #64748b;\">Execution URL</td>'\n  + '<td style=\"padding: 10px 12px;\"><a href=\"' + errorDetails.executionUrl + '\" style=\"color: #2563eb;\">' + errorDetails.executionUrl + '</a></td>'\n  + '</tr>'\n  + '</table>'\n  + '<div style=\"margin-top: 20px; padding: 16px; background-color: #f8fafc; border-radius: 6px;\">'\n  + '<p style=\"margin: 0; font-size: 13px; color: #94a3b8;\">This is an automated error alert from AnnMar Consulting n8n workflows. Please investigate and resolve the issue promptly.</p>'\n  + '</div>'\n  + '</div>';\n\nreturn {\n  json: {\n    subject: '[ERROR] AnnMar Guarantee Monitor \\u2014 ' + errorDetails.errorNode,\n    html: errorHTML\n  }\n};"
+      },
+      "id": "2c31b5b6-96cf-4d3e-169e-4f50a8c2d94c",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [544, 1200]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "3d42c6c7-a7d0-4e4f-27af-5061b9d3ea5d",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [928, 1200],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR GUARANTEE & OWNERSHIP MONITOR\n=========================================\n\nPurpose: Runs daily at 7:00 AM to check all active\nplacements for upcoming deadlines and overdue items.\n\nMONITORED CONDITIONS:\n- 90-Day Guarantee ending within 7 days\n- 12-Month Ownership ending within 30 days\n- Payment past due (overdue invoices)\n- 30-Day Check-In due (within 3-day window)\n- 90-Day Check-In due (within 3-day window)\n\nSETUP CHECKLIST:\n- Supabase credentials configured (service_role key)\n- Gmail OAuth2 credentials connected\n- Google Sheets OAuth2 credentials connected\n- Replace SPREADSHEET_ID with actual sheet ID\n- Create 'Guarantees' tab in the dashboard sheet\n- Activate the Schedule Trigger\n\nREQUIRED CREDENTIALS:\n  Supabase: service_role key (NOT anon key)\n  Gmail: OAuth2 for sending alert + error emails\n  Google Sheets: OAuth2 for guarantee tracking sheet\n\nWORKFLOW: 8 Main Nodes + 3 Error Nodes\n1. Schedule -> 2. Query Placements -> 3. Check Deadlines\n4. IF Any Alerts -> 5. Build Email -> 6. Send Email\n7. Append Sheets -> 8. Log Activity\n\nERROR CHAIN:\n9. Error Trigger -> 10. Format Error -> 11. Send Alert",
+        "height": 720,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-640, 0],
+      "id": "4e53d7d8-b8e1-4f50-38b0-6172cae4fb6e"
+    },
+    {
+      "parameters": {
+        "content": "## SCHEDULE + QUERY\n===================\n\nSCHEDULE TRIGGER (Node 1):\n  Type: Cron Expression\n  Expression: 0 7 * * *\n  Runs: Daily at 7:00 AM\n  When activated, fires automatically\n\nQUERY PLACEMENTS (Node 2):\n  Table: annmar_recr_placements\n  Operation: Get All\n  Return All: true\n  Filter: status in (active, in_guarantee)\n  Returns all placements that need monitoring\n\nTROUBLESHOOTING:\n  No placements? Check status values in DB\n  Permission denied? Use service_role key\n  Empty results? Verify filter string syntax",
+        "height": 480,
+        "width": 432,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [48, 0],
+      "id": "5f64e8e9-c9f2-4061-49c1-7283dbe50c7f"
+    },
+    {
+      "parameters": {
+        "content": "## DEADLINE LOGIC + IF BRANCH\n==============================\n\nCHECK DEADLINES (Node 3):\n  Type: JavaScript Code\n  Input: All active placements\n  Logic: Iterates each placement and checks:\n    - guarantee_end_date within 7 days\n    - ownership_end_date within 30 days\n    - payment_due_date past due (no receipt)\n    - thirty_day_checkin_date within 3-day window\n    - ninety_day_checkin_date within 3-day window\n  Output: { alerts[], hasAlerts, count }\n\nIF: ANY ALERTS (Node 4):\n  Condition: hasAlerts === true\n  TRUE -> continues to email + sheets\n  FALSE -> workflow ends (no action needed)\n\nNOTE: Alerts include placement_id, candidate_id,\nand/or employer_id for cross-referencing.",
+        "height": 480,
+        "width": 432,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [816, 0],
+      "id": "6071f9fa-daf3-4172-5ad2-8394ecf61d80"
+    },
+    {
+      "parameters": {
+        "content": "## ALERT EMAIL + SHEETS + LOG\n==============================\n\nBUILD ALERT EMAIL (Node 5):\n  Groups alerts by type (guarantee, ownership,\n  payment, check-in) into colored sections.\n  Each section has a professional HTML table.\n  Shows counts per category.\n  Links to the admin dashboard.\n\nSEND ALERT EMAIL (Node 6):\n  Gmail sends digest to admin@annmarconsulting.com\n  Subject includes total alert count.\n\nAPPEND TO SHEETS (Node 7):\n  Spreadsheet: SPREADSHEET_ID (replace)\n  Sheet tab: Guarantees\n  Logs a summary row: date, type, count, details.\n\nLOG ACTIVITY (Node 8):\n  Table: annmar_recr_activity_log\n  action: guarantee_check\n  entity_type: system\n  metadata: { alert_count, types, run_date }\n\nSETUP:\n  1. Create Google Sheet with Guarantees tab\n  2. Add header row: date, type, placement_id, details\n  3. Replace SPREADSHEET_ID with actual ID",
+        "height": 560,
+        "width": 432,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1584, 0],
+      "id": "7182fa0b-eba4-4283-6be3-9405fda72e91"
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n=================\n\nPURPOSE: Catches any workflow failures\nand sends an alert email to admin.\n\nERROR TRIGGER (Node 9):\n  Activates on any node failure\n\nFORMAT ERROR (Node 10):\n  Extracts: workflow name, error message,\n  failed node, execution ID, timestamp\n  Generates error report HTML\n\nSEND ALERT (Node 11):\n  Emails error report to\n  admin@annmarconsulting.com\n\nCOMMON ERRORS:\n  Permission denied = wrong Supabase key\n  No placements = empty table (not an error)\n  Gmail 401 = reconnect OAuth2 credentials\n  Sheets 403 = check sheet sharing permissions\n  Schedule not firing = activate the workflow",
+        "height": 480,
+        "width": 400,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [48, 880],
+      "id": "8293fb1c-fc65-4394-7cf4-a516fec83fa2"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Query Active Placements",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Active Placements": {
+      "main": [
+        [
+          {
+            "node": "Check Deadlines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Deadlines": {
+      "main": [
+        [
+          {
+            "node": "IF: Any Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Any Alerts": {
+      "main": [
+        [
+          {
+            "node": "Build Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Build Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Alert Email": {
+      "main": [
+        [
+          {
+            "node": "Append to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Sheets": {
+      "main": [
+        [
+          {
+            "node": "Log Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Guarantee Monitor",
+      "id": "annmar-tag-005"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-06T00:00:00.000Z",
+  "versionId": "annmar-guarantee-monitor-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-recruitment-platform"
+  }
+}

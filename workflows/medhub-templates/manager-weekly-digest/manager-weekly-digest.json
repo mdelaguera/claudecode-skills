@@ -1,0 +1,244 @@
+{
+  "name": "MedStaff - Weekly Manager Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 16 * * 5"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Friday 4pm Weekly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [400, 400]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "profiles",
+        "returnAll": true,
+        "filterType": "string",
+        "filterString": "role=in.(manager,admin)"
+      },
+      "id": "query-managers",
+      "name": "Query All Managers",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [800, 400],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RmvrLIfHLJpcxPw2",
+          "name": "mnwa Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "profiles",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "query-all-staff",
+      "name": "Query All Staff",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [800, 600],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RmvrLIfHLJpcxPw2",
+          "name": "mnwa Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "onboarding_tasks",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "query-tasks",
+      "name": "Query All Tasks",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [800, 200],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RmvrLIfHLJpcxPw2",
+          "name": "mnwa Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "healthcare_credentials",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "id": "query-creds",
+      "name": "Query All Credentials",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [800, 0],
+      "credentials": {
+        "supabaseApi": {
+          "id": "RmvrLIfHLJpcxPw2",
+          "name": "mnwa Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const managers = $('Query All Managers').all();\nconst allStaff = $('Query All Staff').all();\nconst allTasks = $('Query All Tasks').all();\nconst allCreds = $('Query All Credentials').all();\n\nconst now = new Date();\nconst reportDate = now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });\n\n// Build lookups\nconst staffByManager = {};\nfor (const s of allStaff) {\n  const mgr = s.json.manager_id;\n  if (!mgr) continue;\n  if (!staffByManager[mgr]) staffByManager[mgr] = [];\n  staffByManager[mgr].push(s.json);\n}\n\nconst tasksByUser = {};\nfor (const t of allTasks) {\n  const uid = t.json.userId;\n  if (!tasksByUser[uid]) tasksByUser[uid] = [];\n  tasksByUser[uid].push(t.json);\n}\n\nconst credsByUser = {};\nfor (const c of allCreds) {\n  const uid = c.json.user_id;\n  if (!credsByUser[uid]) credsByUser[uid] = [];\n  credsByUser[uid].push(c.json);\n}\n\nconst results = [];\n\nfor (const mgr of managers) {\n  const manager = mgr.json;\n  const teamMembers = staffByManager[manager.id] || [];\n  if (teamMembers.length === 0) continue;\n\n  // Calculate team metrics\n  let totalTasks = 0;\n  let completedTasks = 0;\n  let overdueTasks = 0;\n  let expiringCreds = 0;\n  let expiredCreds = 0;\n  let activeCreds = 0;\n  const newHires = [];\n  const overdueList = [];\n  const credAlerts = [];\n\n  for (const member of teamMembers) {\n    const tasks = tasksByUser[member.id] || [];\n    const creds = credsByUser[member.id] || [];\n\n    // Task metrics\n    for (const task of tasks) {\n      totalTasks++;\n      if (task.status === 'COMPLETED') {\n        completedTasks++;\n      } else if (task.dueDate && new Date(task.dueDate) < now) {\n        overdueTasks++;\n        overdueList.push({ name: member.full_name, task: task.taskName, dueDate: task.dueDate });\n      }\n    }\n\n    // Is new hire? (has pending onboarding tasks)\n    const pendingTasks = tasks.filter(t => t.status !== 'COMPLETED');\n    if (pendingTasks.length > 0) {\n      const progress = tasks.length > 0 ? Math.round((completedTasks / tasks.length) * 100) : 0;\n      newHires.push({ name: member.full_name, progress, pending: pendingTasks.length, total: tasks.length });\n    }\n\n    // Credential metrics\n    for (const cred of creds) {\n      if (cred.status === 'expired') {\n        expiredCreds++;\n        credAlerts.push({ name: member.full_name, credential: cred.name, status: 'Expired', color: '#dc2626' });\n      } else if (cred.expiry_date) {\n        const daysLeft = Math.ceil((new Date(cred.expiry_date).getTime() - now.getTime()) / (1000 * 60 * 60 * 24));\n        if (daysLeft <= 0) {\n          expiredCreds++;\n          credAlerts.push({ name: member.full_name, credential: cred.name, status: 'Expired', color: '#dc2626' });\n        } else if (daysLeft <= 30) {\n          expiringCreds++;\n          credAlerts.push({ name: member.full_name, credential: cred.name, status: `${daysLeft}d left`, color: '#d97706' });\n        } else {\n          activeCreds++;\n        }\n      } else {\n        activeCreds++;\n      }\n    }\n  }\n\n  const totalCreds = activeCreds + expiringCreds + expiredCreds;\n  const complianceScore = totalCreds > 0 ? Math.round((activeCreds / totalCreds) * 100) : 100;\n  const onboardingProgress = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 100;\n\n  // Build New Hires section\n  const newHireRows = newHires.slice(0, 5).map(h => {\n    const barColor = h.progress >= 75 ? '#16a34a' : h.progress >= 50 ? '#d97706' : '#dc2626';\n    return `\n    <div style=\"margin-bottom: 12px; padding: 12px; background: #f9fafb; border-radius: 6px;\">\n      <div style=\"display: flex; justify-content: space-between; margin-bottom: 6px;\">\n        <span style=\"font-weight: 600;\">${h.name}</span>\n        <span style=\"font-size: 13px; color: #6b7280;\">${h.pending} tasks remaining</span>\n      </div>\n      <div style=\"background: #e5e7eb; border-radius: 4px; height: 8px; overflow: hidden;\">\n        <div style=\"background: ${barColor}; height: 100%; width: ${h.progress}%; border-radius: 4px;\"></div>\n      </div>\n    </div>`;\n  }).join('');\n\n  // Build Overdue Tasks section\n  const overdueRows = overdueList.slice(0, 5).map(o => {\n    const dueFormatted = new Date(o.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });\n    return `<li style=\"margin-bottom: 6px;\"><strong>${o.name}</strong>: ${o.task} (due ${dueFormatted})</li>`;\n  }).join('');\n\n  // Build Credential Alerts section\n  const credAlertRows = credAlerts.slice(0, 5).map(c =>\n    `<li style=\"margin-bottom: 6px;\"><strong>${c.name}</strong>: ${c.credential} - <span style=\"color: ${c.color}; font-weight: 600;\">${c.status}</span></li>`\n  ).join('');\n\n  const html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 650px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #005A9C; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: white; margin: 0;\">Your Weekly Team Digest</h2>\n    <p style=\"color: #bfdbfe; margin: 8px 0 0 0; font-size: 14px;\">${reportDate} | ${teamMembers.length} team members</p>\n  </div>\n\n  <div style=\"padding: 24px; background: white; border: 1px solid #e5e7eb; border-top: none;\">\n    <p style=\"font-size: 16px;\">Hi ${manager.full_name || 'Manager'},</p>\n    <p style=\"font-size: 15px; line-height: 1.6;\">Here's your team's weekly summary.</p>\n\n    <!-- Metrics Row -->\n    <div style=\"display: flex; gap: 12px; margin: 20px 0;\">\n      <div style=\"flex: 1; text-align: center; padding: 16px; background: #f0f9ff; border-radius: 8px;\">\n        <p style=\"font-size: 28px; font-weight: 800; color: #005A9C; margin: 0;\">${teamMembers.length}</p>\n        <p style=\"font-size: 12px; color: #6b7280; margin: 4px 0 0 0;\">Team Size</p>\n      </div>\n      <div style=\"flex: 1; text-align: center; padding: 16px; background: ${overdueTasks > 0 ? '#fef2f2' : '#f0fdf4'}; border-radius: 8px;\">\n        <p style=\"font-size: 28px; font-weight: 800; color: ${overdueTasks > 0 ? '#dc2626' : '#16a34a'}; margin: 0;\">${overdueTasks}</p>\n        <p style=\"font-size: 12px; color: #6b7280; margin: 4px 0 0 0;\">Overdue Tasks</p>\n      </div>\n      <div style=\"flex: 1; text-align: center; padding: 16px; background: ${complianceScore >= 90 ? '#f0fdf4' : '#fffbeb'}; border-radius: 8px;\">\n        <p style=\"font-size: 28px; font-weight: 800; color: ${complianceScore >= 90 ? '#16a34a' : '#d97706'}; margin: 0;\">${complianceScore}%</p>\n        <p style=\"font-size: 12px; color: #6b7280; margin: 4px 0 0 0;\">Compliance</p>\n      </div>\n    </div>\n\n    ${newHires.length > 0 ? `\n    <h3 style=\"margin-top: 28px; margin-bottom: 12px;\">New Hires Onboarding</h3>\n    ${newHireRows}` : ''}\n\n    ${overdueList.length > 0 ? `\n    <h3 style=\"margin-top: 28px; margin-bottom: 12px; color: #dc2626;\">Overdue Tasks</h3>\n    <ul style=\"font-size: 14px; line-height: 1.6; padding-left: 20px;\">${overdueRows}</ul>` : ''}\n\n    ${credAlerts.length > 0 ? `\n    <h3 style=\"margin-top: 28px; margin-bottom: 12px;\">Credential Alerts</h3>\n    <ul style=\"font-size: 14px; line-height: 1.6; padding-left: 20px;\">${credAlertRows}</ul>` : ''}\n\n    <div style=\"margin-top: 28px; text-align: center;\">\n      <a href=\"https://medhub.nuworld.cloud/manager-dashboard\" style=\"display: inline-block; background-color: #005A9C; color: white; padding: 12px 32px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px;\">Open Manager Dashboard</a>\n    </div>\n\n    <div style=\"margin-top: 32px; padding-top: 20px; border-top: 1px solid #e5e7eb;\">\n      <p style=\"font-size: 13px; color: #6b7280; margin: 0;\">Automated weekly digest from MedStaff Connect.</p>\n    </div>\n  </div>\n</div>`;\n\n  results.push({\n    json: {\n      email: manager.email,\n      managerName: manager.full_name,\n      subject: `Your Team This Week - ${reportDate} - ${teamMembers.length} staff`,\n      html,\n      teamSize: teamMembers.length,\n      overdueTasks,\n      complianceScore\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "build-digests",
+      "name": "Build Manager Digests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 400]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "send-digest",
+      "name": "Send Digest Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1850, 400],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "tCYYx4PwABym10iz",
+          "name": "pm@cwc Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## WEEKLY MANAGER DIGEST\n========================\n\nRUNS: Friday at 4:00 PM\n\nPURPOSE:\nSends each manager a personalized\nweekly summary of their team's:\n- Onboarding progress\n- Overdue tasks\n- Credential alerts\n- Compliance score\n\nDATA FLOW:\n4 parallel Supabase queries feed\ninto a single Code node that builds\none email per manager.\n\nTABLES:\n- profiles (managers + staff)\n- onboarding_tasks\n- healthcare_credentials\n\nSENT TO: Each manager individually",
+        "height": 480,
+        "width": 416,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, -40],
+      "id": "sticky-overview",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Friday 4pm Weekly": {
+      "main": [
+        [
+          {
+            "node": "Query All Managers",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Staff",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Tasks",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query All Credentials",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Managers": {
+      "main": [
+        [
+          {
+            "node": "Build Manager Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Staff": {
+      "main": [
+        [
+          {
+            "node": "Build Manager Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Tasks": {
+      "main": [
+        [
+          {
+            "node": "Build Manager Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query All Credentials": {
+      "main": [
+        [
+          {
+            "node": "Build Manager Digests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Manager Digests": {
+      "main": [
+        [
+          {
+            "node": "Send Digest Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "manager-digest-v1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "75f6d128398187580e8b935bb80ecb82a95e612882224cb540cd0dafb1967334"
+  },
+  "id": "manager-digest-001",
+  "tags": [
+    {
+      "name": "healthcare",
+      "id": "healthcare-tag"
+    },
+    {
+      "name": "reporting",
+      "id": "reporting-tag"
+    }
+  ]
+}

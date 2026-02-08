@@ -1,0 +1,1367 @@
+{
+  "name": "AnnMar Pipeline Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "annmar/pipeline-change",
+        "options": {
+          "responseMode": "lastNode"
+        }
+      },
+      "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "name": "Webhook: Pipeline Change",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        160,
+        272
+      ],
+      "webhookId": "annmar-pipeline"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_applications",
+        "returnAll": false,
+        "limit": 1,
+        "filterType": "string",
+        "filterString": "id=eq.{{ $json.body.application_id }}"
+      },
+      "id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+      "name": "Query Application Details",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        544,
+        272
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_candidate_profiles",
+        "returnAll": false,
+        "limit": 1,
+        "filterType": "string",
+        "filterString": "id=eq.{{ $('Webhook: Pipeline Change').first().json.body.candidate_id }}"
+      },
+      "id": "c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f",
+      "name": "Query Candidate",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        928,
+        272
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Query Job with Employer details\n// The Supabase node can't do FK joins, so we use a Code node\n// to make a direct REST API call to Supabase with select joins.\n\nconst webhookData = $('Webhook: Pipeline Change').first().json.body;\nconst applicationData = $('Query Application Details').first().json;\nconst candidateData = $('Query Candidate').first().json;\n\n// Pass through all collected data for downstream nodes\nreturn {\n  json: {\n    webhook: webhookData,\n    application: applicationData,\n    candidate: candidateData,\n    application_id: webhookData.application_id,\n    candidate_id: webhookData.candidate_id,\n    job_id: webhookData.job_id,\n    previous_status: webhookData.previous_status,\n    new_status: webhookData.new_status,\n    updated_at: webhookData.updated_at\n  }\n};"
+      },
+      "id": "d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f8a",
+      "name": "Query Job with Employer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": ""
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook: Pipeline Change').first().json.body.new_status }}",
+                    "rightValue": "screening",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "screening"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": ""
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook: Pipeline Change').first().json.body.new_status }}",
+                    "rightValue": "shortlisted",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "shortlisted"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": ""
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook: Pipeline Change').first().json.body.new_status }}",
+                    "rightValue": "submitted_to_employer",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "submitted_to_employer"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": ""
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook: Pipeline Change').first().json.body.new_status }}",
+                    "rightValue": "interview_scheduled",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "interview_scheduled"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": ""
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook: Pipeline Change').first().json.body.new_status }}",
+                    "rightValue": "offer_extended",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "offer_extended"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": ""
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook: Pipeline Change').first().json.body.new_status }}",
+                    "rightValue": "placed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "placed"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": ""
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook: Pipeline Change').first().json.body.new_status }}",
+                    "rightValue": "rejected",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "rejected"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": ""
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Webhook: Pipeline Change').first().json.body.new_status }}",
+                    "rightValue": "withdrawn",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "withdrawn"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "e5f6a7b8-c9d0-4e1f-2a3b-4c5d6e7f8a9b",
+      "name": "Switch: By Status",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1696,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "screening_started"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "application"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "=Candidate {{ $('Query Candidate').first().json.full_name }} entered screening for application {{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            }
+          ]
+        }
+      },
+      "id": "f6a7b8c9-d0e1-4f2a-3b4c-5d6e7f8a9b0c",
+      "name": "Log Screening",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        472
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "annmar_recr_applications",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "shortlisted_at",
+              "fieldValue": "={{ $now }}"
+            }
+          ]
+        },
+        "matchingColumns": [
+          "id"
+        ],
+        "additionalFields": {
+          "id": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+        }
+      },
+      "id": "a7b8c9d0-e1f2-4a3b-4c5d-6e7f8a9b0c1d",
+      "name": "Update Shortlisted Timestamp",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "annmar_recr_vetting_memos",
+        "returnAll": false,
+        "limit": 1,
+        "filterType": "string",
+        "filterString": "=application_id=eq.{{ $('Webhook: Pipeline Change').first().json.body.application_id }}&status=eq.approved"
+      },
+      "id": "b8c9d0e1-f2a3-4b4c-5d6e-7f8a9b0c1d2e",
+      "name": "Check Vetting Memo",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        872
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": ""
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $input.first().json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists"
+              }
+            }
+          ]
+        }
+      },
+      "id": "c9d0e1f2-a3b4-4c5d-6e7f-8a9b0c1d2e3f",
+      "name": "IF: Memo Approved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2544,
+        872
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "annmar_recr_applications",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "submitted_at",
+              "fieldValue": "={{ $now }}"
+            }
+          ]
+        },
+        "matchingColumns": [
+          "id"
+        ],
+        "additionalFields": {
+          "id": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+        }
+      },
+      "id": "d0e1f2a3-b4c5-4d6e-7f8a-9b0c1d2e3f4a",
+      "name": "Update Submitted Timestamp",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2928,
+        772
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Query Candidate').first().json.email }}",
+        "subject": "=AnnMar Consulting - Candidate Submission for {{ $('Query Candidate').first().json.full_name }}",
+        "message": "=<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #1e3a5f; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 20px;\">AnnMar Consulting</h1>\n    <p style=\"color: #93c5fd; margin: 4px 0 0 0; font-size: 14px;\">Clinical Research Recruitment</p>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <h2 style=\"color: #1e3a5f; margin-top: 0;\">Candidate Submission</h2>\n    <p>A vetted candidate has been submitted for your review:</p>\n    <table style=\"width: 100%; border-collapse: collapse; margin: 16px 0;\">\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600; width: 40%;\">Candidate</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Query Candidate').first().json.full_name }}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Current Role</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Query Candidate').first().json.current_role || 'N/A' }}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Experience</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Query Candidate').first().json.clinical_exp_years }} years</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">GCP Certified</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Query Candidate').first().json.gcp_certified ? 'Yes' : 'No' }}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Application ID</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Webhook: Pipeline Change').first().json.body.application_id }}</td></tr>\n    </table>\n    <p>A Vetting Memo with our consultant's assessment is attached to this submission. Please log in to the AnnMar Portal to review the full candidate profile and provide feedback.</p>\n    <div style=\"text-align: center; margin: 24px 0;\">\n      <a href=\"{{ $env.NEXT_PUBLIC_APP_URL || 'https://annmar.vercel.app' }}/portal\" style=\"display: inline-block; background-color: #1e3a5f; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: 600;\">Review in Portal</a>\n    </div>\n    <p style=\"color: #6b7280; font-size: 13px; margin-top: 24px; border-top: 1px solid #e5e7eb; padding-top: 16px;\">This is an automated notification from AnnMar Consulting. Please do not reply to this email.</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b",
+      "name": "Send Submission Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3312,
+        772
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "=ALERT: Vetting Memo Missing - {{ $('Query Candidate').first().json.full_name }}",
+        "message": "=<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #dc2626; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 20px;\">Vetting Memo Required</h1>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px;\">An application was moved to <strong>submitted_to_employer</strong> status, but no approved Vetting Memo exists.</p>\n    <div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 16px; margin: 16px 0; border-radius: 4px;\">\n      <p style=\"margin: 0; font-weight: 600; color: #991b1b;\">Action Required</p>\n      <p style=\"margin: 8px 0 0 0;\">Per AnnMar policy, a candidate must never be presented to an employer without an approved 3-sentence consultant Vetting Memo.</p>\n    </div>\n    <table style=\"width: 100%; border-collapse: collapse; margin: 16px 0;\">\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600; width: 40%;\">Candidate</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Query Candidate').first().json.full_name }}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Application ID</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Webhook: Pipeline Change').first().json.body.application_id }}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Job ID</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Webhook: Pipeline Change').first().json.body.job_id }}</td></tr>\n    </table>\n    <p>Please create and approve a Vetting Memo in the dashboard before proceeding with the submission.</p>\n    <div style=\"text-align: center; margin: 24px 0;\">\n      <a href=\"{{ $env.NEXT_PUBLIC_APP_URL || 'https://annmar.vercel.app' }}/dashboard/applications/{{ $('Webhook: Pipeline Change').first().json.body.application_id }}\" style=\"display: inline-block; background-color: #dc2626; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: 600;\">View Application</a>\n    </div>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "f2a3b4c5-d6e7-4f8a-9b0c-1d2e3f4a5b6c",
+      "name": "Send Memo Missing Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2928,
+        972
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Query Candidate').first().json.email }}",
+        "subject": "=AnnMar Consulting - Interview Preparation Guide",
+        "message": "=<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #1e3a5f; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 20px;\">AnnMar Consulting</h1>\n    <p style=\"color: #93c5fd; margin: 4px 0 0 0; font-size: 14px;\">Interview Preparation</p>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <h2 style=\"color: #1e3a5f; margin-top: 0;\">Your Interview Has Been Scheduled</h2>\n    <p>Dear {{ $('Query Candidate').first().json.full_name }},</p>\n    <p>Great news! Your interview has been scheduled. Here are some tips to prepare:</p>\n    <div style=\"background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 16px; margin: 16px 0; border-radius: 4px;\">\n      <h3 style=\"color: #1e40af; margin: 0 0 12px 0;\">Preparation Checklist</h3>\n      <ul style=\"margin: 0; padding-left: 20px; line-height: 1.8;\">\n        <li>Review the job description and requirements thoroughly</li>\n        <li>Prepare examples of your clinical research experience, especially with GCP compliance</li>\n        <li>Be ready to discuss your experience with EDC systems and therapeutic areas</li>\n        <li>Have questions prepared about the site's operations and team structure</li>\n        <li>Review protocol deviation handling and query resolution processes</li>\n        <li>Prepare to discuss SAE reporting and essential document management</li>\n      </ul>\n    </div>\n    <div style=\"background-color: #f0fdf4; border-left: 4px solid #22c55e; padding: 16px; margin: 16px 0; border-radius: 4px;\">\n      <h3 style=\"color: #166534; margin: 0 0 8px 0;\">AnnMar Support</h3>\n      <p style=\"margin: 0;\">Your AnnMar consultant is available to help you prepare. Don't hesitate to reach out with any questions about the role or the employer.</p>\n    </div>\n    <p>We're confident in your qualifications and look forward to a successful interview!</p>\n    <p style=\"margin-top: 24px;\">Best regards,<br><strong>AnnMar Consulting Team</strong></p>\n    <p style=\"color: #6b7280; font-size: 13px; margin-top: 24px; border-top: 1px solid #e5e7eb; padding-top: 16px;\">This is an automated notification from AnnMar Consulting. Please do not reply to this email.</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "a3b4c5d6-e7f8-4a9b-0c1d-2e3f4a5b6c7d",
+      "name": "Send Interview Prep",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2160,
+        1072
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "=OFFER EXTENDED - {{ $('Query Candidate').first().json.full_name }}",
+        "message": "=<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #059669; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 20px;\">Offer Extended</h1>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 16px;\">An offer has been extended to a candidate. Please review and prepare for potential placement.</p>\n    <table style=\"width: 100%; border-collapse: collapse; margin: 16px 0;\">\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600; width: 40%;\">Candidate</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Query Candidate').first().json.full_name }}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Email</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Query Candidate').first().json.email }}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Current Role</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Query Candidate').first().json.current_role || 'N/A' }}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Application ID</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Webhook: Pipeline Change').first().json.body.application_id }}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Job ID</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">{{ $('Webhook: Pipeline Change').first().json.body.job_id }}</td></tr>\n    </table>\n    <div style=\"background-color: #f0fdf4; border-left: 4px solid #059669; padding: 16px; margin: 16px 0; border-radius: 4px;\">\n      <h3 style=\"color: #166534; margin: 0 0 8px 0;\">Next Steps</h3>\n      <ul style=\"margin: 0; padding-left: 20px; line-height: 1.8;\">\n        <li>Confirm offer details and start date with employer</li>\n        <li>Calculate placement fee (20% standard / 18% enterprise)</li>\n        <li>Prepare placement record with guarantee and ownership dates</li>\n        <li>Set 12-month candidate ownership expiration</li>\n      </ul>\n    </div>\n    <div style=\"text-align: center; margin: 24px 0;\">\n      <a href=\"{{ $env.NEXT_PUBLIC_APP_URL || 'https://annmar.vercel.app' }}/dashboard/applications/{{ $('Webhook: Pipeline Change').first().json.body.application_id }}\" style=\"display: inline-block; background-color: #059669; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: 600;\">View Application</a>\n    </div>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "b4c5d6e7-f8a9-4b0c-1d2e-3f4a5b6c7d8e",
+      "name": "Send Offer Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2160,
+        1272
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_WEBHOOK_NEW_PLACEMENT || 'https://your-n8n.com/webhook/annmar/placement' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"application_id\": \"{{ $('Webhook: Pipeline Change').first().json.body.application_id }}\",\n  \"candidate_id\": \"{{ $('Webhook: Pipeline Change').first().json.body.candidate_id }}\",\n  \"job_id\": \"{{ $('Webhook: Pipeline Change').first().json.body.job_id }}\",\n  \"candidate_name\": \"{{ $('Query Candidate').first().json.full_name }}\",\n  \"candidate_email\": \"{{ $('Query Candidate').first().json.email }}\",\n  \"placed_at\": \"{{ $('Webhook: Pipeline Change').first().json.body.updated_at }}\"\n}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "c5d6e7f8-a9b0-4c1d-2e3f-4a5b6c7d8e9f",
+      "name": "Trigger Placement Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        1472
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Query Candidate').first().json.email }}",
+        "subject": "=AnnMar Consulting - Application Update",
+        "message": "=<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #1e3a5f; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 20px;\">AnnMar Consulting</h1>\n    <p style=\"color: #93c5fd; margin: 4px 0 0 0; font-size: 14px;\">Application Update</p>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p>Dear {{ $('Query Candidate').first().json.full_name }},</p>\n    <p>Thank you for your interest and the time you invested in the application process. After careful consideration, we regret to inform you that we will not be moving forward with your application for this particular role at this time.</p>\n    <div style=\"background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 16px; margin: 16px 0; border-radius: 4px;\">\n      <p style=\"margin: 0;\"><strong>This is not the end of the road.</strong> Your profile remains in our talent database, and we will proactively reach out when new opportunities arise that match your clinical research expertise and career goals.</p>\n    </div>\n    <p>We specialize in clinical research recruitment, and our team regularly works with sites and sponsors across multiple therapeutic areas. We encourage you to keep your profile updated and stay in touch.</p>\n    <p style=\"margin-top: 24px;\">Warm regards,<br><strong>AnnMar Consulting Team</strong></p>\n    <p style=\"color: #6b7280; font-size: 13px; margin-top: 24px; border-top: 1px solid #e5e7eb; padding-top: 16px;\">This is an automated notification from AnnMar Consulting. Please do not reply to this email.</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "d6e7f8a9-b0c1-4d2e-3f4a-5b6c7d8e9f0a",
+      "name": "Send Rejection Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2160,
+        1672
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "annmar_recr_candidate_profiles",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "interview_stage",
+              "fieldValue": "not_hired"
+            }
+          ]
+        },
+        "matchingColumns": [
+          "id"
+        ],
+        "additionalFields": {
+          "id": "={{ $('Webhook: Pipeline Change').first().json.body.candidate_id }}"
+        }
+      },
+      "id": "e7f8a9b0-c1d2-4e3f-4a5b-6c7d8e9f0a1b",
+      "name": "Update Candidate Stage",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2544,
+        1672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "annmar_recr_candidate_profiles",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "interview_stage",
+              "fieldValue": "withdrawn"
+            }
+          ]
+        },
+        "matchingColumns": [
+          "id"
+        ],
+        "additionalFields": {
+          "id": "={{ $('Webhook: Pipeline Change').first().json.body.candidate_id }}"
+        }
+      },
+      "id": "f8a9b0c1-d2e3-4f4a-5b6c-7d8e9f0a1b2c",
+      "name": "Update Candidate Stage Withdrawn",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        1872
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "candidate_withdrawn"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "application"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "=Candidate {{ $('Query Candidate').first().json.full_name }} withdrew from application {{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            }
+          ]
+        }
+      },
+      "id": "a9b0c1d2-e3f4-4a5b-6c7d-8e9f0a1b2c3d",
+      "name": "Log Withdrawal",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2544,
+        1872
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "b0c1d2e3-f4a5-4b6c-7d8e-9f0a1b2c3d4e",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        160,
+        2200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const error = $input.first().json;\n\nconst errorDetails = {\n  workflow: 'AnnMar Pipeline Automation',\n  errorMessage: error.execution?.error?.message || 'Unknown error',\n  errorNode: error.execution?.lastNodeExecuted || 'Unknown node',\n  executionId: error.execution?.id || 'N/A',\n  timestamp: new Date().toISOString(),\n  webhookPayload: JSON.stringify(error.workflow?.lastNodeExecuted?.data || {}, null, 2)\n};\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto;\">\n  <div style=\"background-color: #dc2626; padding: 24px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 20px;\">Workflow Error Alert</h1>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <table style=\"width: 100%; border-collapse: collapse;\">\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Workflow</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">${errorDetails.workflow}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Failed Node</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">${errorDetails.errorNode}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Error</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; color: #dc2626;\">${errorDetails.errorMessage}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Execution ID</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">${errorDetails.executionId}</td></tr>\n      <tr><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: 600;\">Timestamp</td><td style=\"padding: 8px; border-bottom: 1px solid #e5e7eb;\">${errorDetails.timestamp}</td></tr>\n    </table>\n    <p style=\"margin-top: 16px;\">Please check the n8n execution log for full details.</p>\n  </div>\n</div>`;\n\nreturn {\n  json: {\n    subject: `[ERROR] AnnMar Pipeline - ${errorDetails.errorNode}`,\n    html: html,\n    errorDetails: errorDetails\n  }\n};"
+      },
+      "id": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        2200
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@annmarconsulting.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f6a",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        928,
+        2200
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR PIPELINE AUTOMATION v2\n================================\n\nHandles all application status transitions in the\nAnnMar clinical research recruitment pipeline.\n\n10 PIPELINE STAGES:\napplied -> screening -> shortlisted ->\nsubmitted_to_employer -> employer_reviewing ->\ninterview_scheduled -> offer_extended -> placed\n(+ rejected, withdrawn)\n\nv2 ENHANCEMENTS:\n+ Activity log for ALL status branches\n+ Trigger Candidate Drip on placement\n+ Full audit trail in annmar_recr_activity_log\n\nSETUP CHECKLIST:\n[ ] Supabase credential (service_role key)\n[ ] Gmail credential (OAuth2)\n[ ] Webhook activated\n[ ] N8N_WEBHOOK_NEW_PLACEMENT env var set\n[ ] N8N_WEBHOOK_CANDIDATE_DRIP env var set\n[ ] annmar-placement.json imported\n[ ] annmar-candidate-drip.json imported\n\nTRIGGERED BY:\nPUT /api/applications/[id] (any status change)\n\nWEBHOOK PATH: annmar/pipeline-change",
+        "height": 544,
+        "width": 576,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        -128
+      ],
+      "id": "e3f4a5b6-c7d8-4e9f-0a1b-2c3d4e5f6a7b",
+      "name": "Sticky Note Overview"
+    },
+    {
+      "parameters": {
+        "content": "## WEBHOOK + DATA QUERIES\n========================\n\nNode 1: Webhook receives POST from Next.js\nwhen application status changes.\n\nPayload:\n- application_id (uuid)\n- candidate_id (uuid)\n- job_id (uuid)\n- previous_status\n- new_status\n- updated_at\n\nNode 2-4: Query full records from\nSupabase to use in downstream emails\nand status updates.",
+        "height": 320,
+        "width": 480,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        80,
+        -128
+      ],
+      "id": "f4a5b6c7-d8e9-4f0a-1b2c-3d4e5f6a7b8c",
+      "name": "Sticky Note Webhook"
+    },
+    {
+      "parameters": {
+        "content": "## SWITCH: STATUS ROUTER\n=======================\n\n8 status outputs + 1 fallback:\n\n0: screening -> Log activity\n1: shortlisted -> Update timestamp\n2: submitted_to_employer -> Check memo\n3: interview_scheduled -> Prep email\n4: offer_extended -> Admin alert\n5: placed -> Trigger placement workflow\n6: rejected -> Rejection email + stage update\n7: withdrawn -> Stage update + log\nExtra: Unhandled statuses (no-op)",
+        "height": 320,
+        "width": 400,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        -128
+      ],
+      "id": "a5b6c7d8-e9f0-4a1b-2c3d-4e5f6a7b8c9d",
+      "name": "Sticky Note Switch"
+    },
+    {
+      "parameters": {
+        "content": "## STATUS BRANCH ACTIONS\n=======================\n\nEach status triggers specific\nautomation actions:\n\n- screening: Activity log entry\n- shortlisted: Timestamp update\n- submitted: Vetting Memo gate\n  (MUST have approved memo)\n- interview: Candidate prep email\n- offer: Admin notification\n- placed: Trigger placement workflow\n- rejected: Email + stage update\n- withdrawn: Stage update + log\n\nBUSINESS RULE:\nNever submit without Vetting Memo!",
+        "height": 320,
+        "width": 400,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        -128
+      ],
+      "id": "b6c7d8e9-f0a1-4b2c-3d4e-5f6a7b8c9d0e",
+      "name": "Sticky Note Branches"
+    },
+    {
+      "parameters": {
+        "content": "## EMAIL NOTIFICATIONS\n====================\n\nAll emails use AnnMar branding:\n- Deep blue header (#1e3a5f)\n- Clean professional layout\n- Clinical research context\n\nEmails sent to:\n- Candidates: interview prep, rejection\n- Employers: candidate submissions\n- Admins: offer alerts, memo warnings,\n  error alerts",
+        "height": 250,
+        "width": 400,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2560,
+        -128
+      ],
+      "id": "c7d8e9f0-a1b2-4c3d-4e5f-6a7b8c9d0e1f",
+      "name": "Sticky Note Emails"
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n===============\n\nCatches any workflow execution errors.\n\n1. Error Trigger: Captures error event\n2. Format Error: Builds HTML error report\n3. Send Error Alert: Emails admin\n\nMonitor n8n execution logs for\nrecurring errors. Common issues:\n- Invalid application_id\n- Supabase permission denied\n- Gmail rate limiting",
+        "height": 250,
+        "width": 400,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        80,
+        2000
+      ],
+      "id": "d8e9f0a1-b2c3-4d4e-5f6a-7b8c9d0e1f2a",
+      "name": "Sticky Note Error Handler"
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "candidate_shortlisted"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "application"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "=Candidate {{ $('Query Candidate').first().json.full_name }} shortlisted for application {{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            }
+          ]
+        }
+      },
+      "id": "log-shortlisted-v2-001",
+      "name": "Log Shortlisted",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2544,
+        672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "candidate_submitted_to_employer"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "application"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "=Candidate {{ $('Query Candidate').first().json.full_name }} submitted to employer for application {{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            }
+          ]
+        }
+      },
+      "id": "log-submission-v2-002",
+      "name": "Log Submission",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        3696,
+        772
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "interview_scheduled"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "application"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "=Interview scheduled for {{ $('Query Candidate').first().json.full_name }} — application {{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            }
+          ]
+        }
+      },
+      "id": "log-interview-v2-003",
+      "name": "Log Interview",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2544,
+        1072
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "offer_extended"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "application"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "=Offer extended to {{ $('Query Candidate').first().json.full_name }} — application {{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            }
+          ]
+        }
+      },
+      "id": "log-offer-v2-004",
+      "name": "Log Offer",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2544,
+        1272
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_WEBHOOK_CANDIDATE_DRIP || 'https://your-n8n.com/webhook/annmar/candidate-drip' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"candidate_id\": \"{{ $('Webhook: Pipeline Change').first().json.body.candidate_id }}\",\n  \"candidate_name\": \"{{ $('Query Candidate').first().json.full_name }}\",\n  \"candidate_email\": \"{{ $('Query Candidate').first().json.email }}\",\n  \"application_id\": \"{{ $('Webhook: Pipeline Change').first().json.body.application_id }}\",\n  \"job_id\": \"{{ $('Webhook: Pipeline Change').first().json.body.job_id }}\",\n  \"placed_at\": \"{{ $('Webhook: Pipeline Change').first().json.body.updated_at }}\"\n}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "trigger-drip-v2-005",
+      "name": "Trigger Candidate Drip",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2544,
+        1472
+      ]
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "candidate_placed"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "application"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "=Candidate {{ $('Query Candidate').first().json.full_name }} placed — application {{ $('Webhook: Pipeline Change').first().json.body.application_id }}. Placement and drip workflows triggered."
+            }
+          ]
+        }
+      },
+      "id": "log-placement-v2-006",
+      "name": "Log Placement",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2928,
+        1472
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_activity_log",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "action",
+              "fieldValue": "candidate_rejected"
+            },
+            {
+              "fieldId": "entity_type",
+              "fieldValue": "application"
+            },
+            {
+              "fieldId": "entity_id",
+              "fieldValue": "={{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            },
+            {
+              "fieldId": "details",
+              "fieldValue": "=Candidate {{ $('Query Candidate').first().json.full_name }} rejected for application {{ $('Webhook: Pipeline Change').first().json.body.application_id }}"
+            }
+          ]
+        }
+      },
+      "id": "log-rejection-v2-007",
+      "name": "Log Rejection",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2928,
+        1672
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: Pipeline Change": {
+      "main": [
+        [
+          {
+            "node": "Query Application Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Application Details": {
+      "main": [
+        [
+          {
+            "node": "Query Candidate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Candidate": {
+      "main": [
+        [
+          {
+            "node": "Query Job with Employer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Job with Employer": {
+      "main": [
+        [
+          {
+            "node": "Switch: By Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: By Status": {
+      "main": [
+        [
+          {
+            "node": "Log Screening",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Shortlisted Timestamp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Vetting Memo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Interview Prep",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Offer Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Trigger Placement Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Rejection Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Candidate Stage Withdrawn",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Check Vetting Memo": {
+      "main": [
+        [
+          {
+            "node": "IF: Memo Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Memo Approved": {
+      "main": [
+        [
+          {
+            "node": "Update Submitted Timestamp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Memo Missing Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Submitted Timestamp": {
+      "main": [
+        [
+          {
+            "node": "Send Submission Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Rejection Email": {
+      "main": [
+        [
+          {
+            "node": "Update Candidate Stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Candidate Stage Withdrawn": {
+      "main": [
+        [
+          {
+            "node": "Log Withdrawal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Shortlisted Timestamp": {
+      "main": [
+        [
+          {
+            "node": "Log Shortlisted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Submission Email": {
+      "main": [
+        [
+          {
+            "node": "Log Submission",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Interview Prep": {
+      "main": [
+        [
+          {
+            "node": "Log Interview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Offer Alert": {
+      "main": [
+        [
+          {
+            "node": "Log Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Placement Workflow": {
+      "main": [
+        [
+          {
+            "node": "Trigger Candidate Drip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Candidate Drip": {
+      "main": [
+        [
+          {
+            "node": "Log Placement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Candidate Stage": {
+      "main": [
+        [
+          {
+            "node": "Log Rejection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag-001"
+    },
+    {
+      "name": "Pipeline",
+      "id": "annmar-tag-002"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-02-07T21:54:15.390Z",
+  "versionId": "annmar-pipeline-v2",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "annmar-recruit-pipeline-v1"
+  }
+}

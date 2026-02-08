@@ -1,0 +1,513 @@
+{
+  "name": "AnnMar Google Sheets Bulk Import",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [160, 672]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Import Candidates"
+        },
+        "options": {
+          "range": ""
+        }
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000002",
+      "name": "Read Candidates Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [544, 672],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ANNMAR_SHEETS_CRED_ID",
+          "name": "AnnMar Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst valid = [];\nconst invalid = [];\nconst validStatuses = ['available', 'two_weeks', 'not_available', 'placed', 'banned'];\nconst validStages = ['new', 'initial_outreach', 'screened', 'submitted', 'interviewing', 'second_interview', 'offer', 'hired', 'not_hired', 'withdrawn'];\n\nfor (let i = 0; i < rows.length; i++) {\n  const row = rows[i].json;\n  const errors = [];\n\n  if (!row.full_name || String(row.full_name).trim() === '') errors.push('Missing full_name');\n  if (!row.email || !String(row.email).includes('@')) errors.push('Missing or invalid email');\n  if (row.clinical_exp_years && isNaN(Number(row.clinical_exp_years))) errors.push('clinical_exp_years must be a number');\n  if (row.status && !validStatuses.includes(row.status)) errors.push('Invalid status: ' + row.status);\n  if (row.interview_stage && !validStages.includes(row.interview_stage)) errors.push('Invalid interview_stage: ' + row.interview_stage);\n\n  if (errors.length > 0) {\n    invalid.push({ row: i + 2, data: row, errors });\n  } else {\n    valid.push(row);\n  }\n}\n\nreturn { json: { valid, invalid, validCount: valid.length, invalidCount: invalid.length, totalCount: rows.length } };"
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000003",
+      "name": "Validate Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [928, 672]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "a1b2c3d4-cond-4a0e-b5f6-000000000001",
+              "leftValue": "={{ $json.validCount }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000004",
+      "name": "IF: Any Valid Rows",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1312, 672]
+    },
+    {
+      "parameters": {
+        "jsCode": "const { valid } = $input.first().json;\n\nreturn valid.map(row => ({\n  json: {\n    full_name: String(row.full_name).trim(),\n    email: String(row.email).trim().toLowerCase(),\n    current_role: row.current_role || null,\n    phone: row.phone || null,\n    status: row.status || 'available',\n    interview_stage: row.interview_stage || 'new',\n    clinical_exp_years: row.clinical_exp_years ? Number(row.clinical_exp_years) : 0,\n    therapeutic_areas: row.therapeutic_areas ? String(row.therapeutic_areas).split(',').map(s => s.trim()).filter(Boolean) : [],\n    phase_experience: row.phase_experience ? String(row.phase_experience).split(',').map(s => s.trim()).filter(Boolean) : [],\n    systems: row.systems ? String(row.systems).split(',').map(s => s.trim()).filter(Boolean) : [],\n    certifications: row.certifications ? String(row.certifications).split(',').map(s => s.trim()).filter(Boolean) : [],\n    gcp_certified: String(row.gcp_certified).toLowerCase() === 'true' || row.gcp_certified === '1',\n    location: row.location || null,\n    expected_salary: row.expected_salary ? Number(row.expected_salary) : null,\n    notice_period: row.notice_period || null,\n    linkedin_url: row.linkedin_url || null\n  }\n}));"
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000005",
+      "name": "Transform for Supabase",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1696, 672]
+    },
+    {
+      "parameters": {
+        "tableId": "annmar_recr_candidate_profiles",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "full_name",
+              "fieldValue": "={{ $json.full_name }}"
+            },
+            {
+              "fieldId": "email",
+              "fieldValue": "={{ $json.email }}"
+            },
+            {
+              "fieldId": "current_role",
+              "fieldValue": "={{ $json.current_role }}"
+            },
+            {
+              "fieldId": "phone",
+              "fieldValue": "={{ $json.phone }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "={{ $json.status }}"
+            },
+            {
+              "fieldId": "interview_stage",
+              "fieldValue": "={{ $json.interview_stage }}"
+            },
+            {
+              "fieldId": "clinical_exp_years",
+              "fieldValue": "={{ $json.clinical_exp_years }}"
+            },
+            {
+              "fieldId": "therapeutic_areas",
+              "fieldValue": "={{ $json.therapeutic_areas }}"
+            },
+            {
+              "fieldId": "phase_experience",
+              "fieldValue": "={{ $json.phase_experience }}"
+            },
+            {
+              "fieldId": "systems",
+              "fieldValue": "={{ $json.systems }}"
+            },
+            {
+              "fieldId": "certifications",
+              "fieldValue": "={{ $json.certifications }}"
+            },
+            {
+              "fieldId": "gcp_certified",
+              "fieldValue": "={{ $json.gcp_certified }}"
+            },
+            {
+              "fieldId": "location",
+              "fieldValue": "={{ $json.location }}"
+            },
+            {
+              "fieldId": "expected_salary",
+              "fieldValue": "={{ $json.expected_salary }}"
+            },
+            {
+              "fieldId": "notice_period",
+              "fieldValue": "={{ $json.notice_period }}"
+            },
+            {
+              "fieldId": "linkedin_url",
+              "fieldValue": "={{ $json.linkedin_url }}"
+            }
+          ]
+        }
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000006",
+      "name": "Insert Candidates",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2080, 672],
+      "credentials": {
+        "supabaseApi": {
+          "id": "ANNMAR_SUPABASE_CRED_ID",
+          "name": "AnnMar Supabase"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "include": "allFieldsExcept",
+        "fieldsToExclude": "created_at, updated_at",
+        "options": {}
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000007",
+      "name": "Aggregate Results",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [2464, 672]
+    },
+    {
+      "parameters": {
+        "jsCode": "const aggregated = $input.first().json;\nconst insertedItems = aggregated.data || [];\nconst insertedCount = Array.isArray(insertedItems) ? insertedItems.length : 0;\nconst validateNode = $('Validate Rows').first().json;\nconst invalidRows = validateNode.invalid || [];\nconst totalCount = validateNode.totalCount || 0;\n\nconst timestamp = new Date().toISOString();\nconst dateFormatted = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nlet errorRows = '';\nif (invalidRows.length > 0) {\n  errorRows = invalidRows.map(r => `\n    <tr>\n      <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: center;\">${r.row}</td>\n      <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${r.data.full_name || '(empty)'}</td>\n      <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${r.data.email || '(empty)'}</td>\n      <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb; color: #dc2626;\">${r.errors.join('; ')}</td>\n    </tr>\n  `).join('');\n}\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 700px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #1e3a5f; padding: 24px 32px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 22px;\">Candidate Import Report</h1>\n    <p style=\"color: #93c5fd; margin: 8px 0 0 0; font-size: 14px;\">AnnMar Consulting | Google Sheets Bulk Import</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 14px; color: #6b7280; margin: 0 0 20px 0;\">Import completed on ${dateFormatted}</p>\n\n    <div style=\"display: flex; gap: 16px; margin-bottom: 24px;\">\n      <div style=\"flex: 1; background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 16px; text-align: center;\">\n        <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #1e3a5f;\">${totalCount}</p>\n        <p style=\"margin: 4px 0 0 0; font-size: 13px; color: #6b7280;\">Total Rows</p>\n      </div>\n      <div style=\"flex: 1; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 16px; text-align: center;\">\n        <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: #166534;\">${insertedCount}</p>\n        <p style=\"margin: 4px 0 0 0; font-size: 13px; color: #6b7280;\">Imported</p>\n      </div>\n      <div style=\"flex: 1; background-color: ${invalidRows.length > 0 ? '#fef2f2' : '#f9fafb'}; border: 1px solid ${invalidRows.length > 0 ? '#fecaca' : '#e5e7eb'}; border-radius: 8px; padding: 16px; text-align: center;\">\n        <p style=\"margin: 0; font-size: 28px; font-weight: 700; color: ${invalidRows.length > 0 ? '#dc2626' : '#6b7280'};\">${invalidRows.length}</p>\n        <p style=\"margin: 4px 0 0 0; font-size: 13px; color: #6b7280;\">Errors</p>\n      </div>\n    </div>\n\n    ${invalidRows.length > 0 ? `\n    <div style=\"margin-top: 8px;\">\n      <h3 style=\"color: #991b1b; margin: 0 0 12px 0; font-size: 16px;\">Rows with Validation Errors</h3>\n      <table style=\"width: 100%; border-collapse: collapse; font-size: 13px;\">\n        <thead>\n          <tr style=\"background-color: #f9fafb;\">\n            <th style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: left;\">Row</th>\n            <th style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: left;\">Name</th>\n            <th style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: left;\">Email</th>\n            <th style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: left;\">Errors</th>\n          </tr>\n        </thead>\n        <tbody>${errorRows}</tbody>\n      </table>\n    </div>` : `\n    <div style=\"background-color: #f0fdf4; border-left: 4px solid #22c55e; padding: 16px; border-radius: 4px;\">\n      <p style=\"margin: 0; font-size: 14px; color: #166534;\">All rows passed validation and were imported successfully.</p>\n    </div>`}\n\n    <p style=\"margin: 24px 0 0 0; font-size: 13px; color: #9ca3af;\">This is an automated report from the AnnMar Sheets Import workflow.</p>\n  </div>\n</div>\n`;\n\nreturn [{\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: '[AnnMar Import] ' + insertedCount + ' candidates imported' + (invalidRows.length > 0 ? ', ' + invalidRows.length + ' errors' : ' successfully'),\n    html: html\n  }\n}];"
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000008",
+      "name": "Build Import Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2848, 672]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000009",
+      "name": "Send Import Report",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [3232, 672],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const validateNode = $input.first().json;\nconst invalidRows = validateNode.invalid || [];\nconst totalCount = validateNode.totalCount || 0;\n\nconst timestamp = new Date().toISOString();\nconst dateFormatted = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nlet errorRows = invalidRows.map(r => `\n  <tr>\n    <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: center;\">${r.row}</td>\n    <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${r.data.full_name || '(empty)'}</td>\n    <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${r.data.email || '(empty)'}</td>\n    <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb; color: #dc2626;\">${r.errors.join('; ')}</td>\n  </tr>\n`).join('');\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 700px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #991b1b; padding: 24px 32px; border-radius: 8px 8px 0 0;\">\n    <h1 style=\"color: #ffffff; margin: 0; font-size: 22px;\">Import Validation Failed</h1>\n    <p style=\"color: #fecaca; margin: 8px 0 0 0; font-size: 14px;\">AnnMar Consulting | Google Sheets Bulk Import</p>\n  </div>\n\n  <div style=\"padding: 32px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <p style=\"font-size: 14px; color: #6b7280; margin: 0 0 20px 0;\">Import attempted on ${dateFormatted}</p>\n\n    <div style=\"background-color: #fef2f2; border-left: 4px solid #dc2626; padding: 16px; margin-bottom: 24px; border-radius: 4px;\">\n      <p style=\"margin: 0; font-size: 15px; font-weight: 600; color: #991b1b;\">No candidates were imported.</p>\n      <p style=\"margin: 8px 0 0 0; font-size: 14px; color: #7f1d1d;\">All ${totalCount} row(s) failed validation. Please fix the errors listed below and re-run the import.</p>\n    </div>\n\n    <h3 style=\"color: #991b1b; margin: 0 0 12px 0; font-size: 16px;\">Validation Errors by Row</h3>\n    <table style=\"width: 100%; border-collapse: collapse; font-size: 13px;\">\n      <thead>\n        <tr style=\"background-color: #f9fafb;\">\n          <th style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: left;\">Row</th>\n          <th style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: left;\">Name</th>\n          <th style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: left;\">Email</th>\n          <th style=\"padding: 8px 12px; border: 1px solid #e5e7eb; text-align: left;\">Errors</th>\n        </tr>\n      </thead>\n      <tbody>${errorRows}</tbody>\n    </table>\n\n    <div style=\"background-color: #eff6ff; border-left: 4px solid #3b82f6; padding: 16px; margin-top: 24px; border-radius: 4px;\">\n      <h4 style=\"color: #1e40af; margin: 0 0 8px 0; font-size: 14px;\">Required Fields</h4>\n      <ul style=\"margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.8; color: #374151;\">\n        <li><strong>full_name</strong> &mdash; non-empty string</li>\n        <li><strong>email</strong> &mdash; must contain @</li>\n        <li><strong>clinical_exp_years</strong> &mdash; number (if provided)</li>\n        <li><strong>status</strong> &mdash; available, two_weeks, not_available, placed, banned</li>\n        <li><strong>interview_stage</strong> &mdash; new, initial_outreach, screened, submitted, interviewing, second_interview, offer, hired, not_hired, withdrawn</li>\n      </ul>\n    </div>\n\n    <p style=\"margin: 24px 0 0 0; font-size: 13px; color: #9ca3af;\">This is an automated report from the AnnMar Sheets Import workflow.</p>\n  </div>\n</div>\n`;\n\nreturn [{\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: '[AnnMar Import] FAILED: All ' + totalCount + ' rows had validation errors',\n    html: html\n  }\n}];"
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000010",
+      "name": "Build Validation Error Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1696, 1056]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000011",
+      "name": "Send Error Report Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2080, 1056],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000012",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [160, 1200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const errorData = $input.first().json;\n\nconst workflowName = errorData.workflow?.name || 'AnnMar Google Sheets Bulk Import';\nconst nodeName = errorData.execution?.error?.node?.name || errorData.execution?.lastNodeExecuted || 'Unknown Node';\nconst errorMessage = errorData.execution?.error?.message || errorData.message || 'Unknown error occurred';\nconst executionId = errorData.execution?.id || 'N/A';\nconst timestamp = new Date().toISOString();\n\nconst html = `\n<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #1f2937;\">\n  <div style=\"background-color: #991b1b; padding: 20px 24px; border-radius: 8px 8px 0 0;\">\n    <h2 style=\"color: #ffffff; margin: 0; font-size: 18px;\">Workflow Error Alert</h2>\n    <p style=\"color: #fecaca; margin: 8px 0 0 0; font-size: 13px;\">AnnMar Google Sheets Bulk Import</p>\n  </div>\n  <div style=\"padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 8px 8px;\">\n    <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n      <tr>\n        <td style=\"padding: 8px 12px; font-weight: 600; background: #f9fafb; border: 1px solid #e5e7eb; width: 130px;\">Workflow</td>\n        <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${workflowName}</td>\n      </tr>\n      <tr>\n        <td style=\"padding: 8px 12px; font-weight: 600; background: #f9fafb; border: 1px solid #e5e7eb;\">Failed Node</td>\n        <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${nodeName}</td>\n      </tr>\n      <tr>\n        <td style=\"padding: 8px 12px; font-weight: 600; background: #f9fafb; border: 1px solid #e5e7eb;\">Execution ID</td>\n        <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb; font-family: monospace; font-size: 13px;\">${executionId}</td>\n      </tr>\n      <tr>\n        <td style=\"padding: 8px 12px; font-weight: 600; background: #f9fafb; border: 1px solid #e5e7eb;\">Timestamp</td>\n        <td style=\"padding: 8px 12px; border: 1px solid #e5e7eb;\">${timestamp}</td>\n      </tr>\n    </table>\n    <div style=\"background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 16px; margin-top: 16px;\">\n      <h4 style=\"color: #991b1b; margin: 0 0 8px 0; font-size: 14px;\">Error Message</h4>\n      <p style=\"margin: 0; font-size: 13px; font-family: monospace; color: #7f1d1d; white-space: pre-wrap;\">${errorMessage}</p>\n    </div>\n    <p style=\"margin: 20px 0 0 0; font-size: 13px; color: #9ca3af;\">Check the n8n execution log for full details.</p>\n  </div>\n</div>\n`;\n\nreturn [{\n  json: {\n    email: 'admin@annmarconsulting.com',\n    subject: '[ALERT] Sheets Import Failed: ' + nodeName,\n    html: html\n  }\n}];"
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000013",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [544, 1200]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000014",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [928, 1200],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ANNMAR_GMAIL_CRED_ID",
+          "name": "AnnMar Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## ANNMAR GOOGLE SHEETS BULK IMPORT\n====================================\n\nImports candidates from a Google Sheet into\nthe Supabase annmar_recr_candidate_profiles\ntable. Run on demand via Manual Trigger.\n\nSETUP CHECKLIST:\n- Replace SPREADSHEET_ID with your Sheet ID\n- Create tab named \"Import Candidates\"\n- Add header row with column names matching\n  the candidate profile fields\n- Configure Supabase credentials (service_role)\n- Configure Google Sheets OAuth2 credentials\n- Configure Gmail OAuth2 for import reports\n\nSHEET COLUMNS:\nfull_name, email, current_role, phone,\nstatus, interview_stage, clinical_exp_years,\ntherapeutic_areas, phase_experience, systems,\ncertifications, gcp_certified, location,\nexpected_salary, notice_period, linkedin_url\n\nNOTES:\n- Comma-separated values in therapeutic_areas,\n  phase_experience, systems, certifications\n  are auto-split into arrays\n- gcp_certified: use 'true' or '1'\n- status defaults to 'available'\n- interview_stage defaults to 'new'",
+        "height": 640,
+        "width": 576,
+        "color": 6
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000015",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-592, 64]
+    },
+    {
+      "parameters": {
+        "content": "## SHEET READING\n================\n\nReads all rows from the\n\"Import Candidates\" tab.\n\nEach row becomes one n8n item.\nAll columns are read as strings\nand converted in later nodes.\n\nDOCUMENT: SPREADSHEET_ID\nTAB: Import Candidates",
+        "height": 300,
+        "width": 368,
+        "color": 4
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000016",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [368, 280]
+    },
+    {
+      "parameters": {
+        "content": "## VALIDATION\n=============\n\nValidates each row for:\n- full_name: required, non-empty\n- email: required, must contain @\n- clinical_exp_years: number (if set)\n- status: must be valid enum value\n- interview_stage: must be valid enum\n\nReturns single item with:\n{ valid: [...], invalid: [...],\n  validCount, invalidCount, totalCount }\n\nIF node routes:\n- TRUE (validCount > 0) -> import\n- FALSE (all invalid) -> error report",
+        "height": 420,
+        "width": 576,
+        "color": 5
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000017",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [752, 160]
+    },
+    {
+      "parameters": {
+        "content": "## IMPORT PIPELINE\n==================\n\n1. Transform for Supabase (Code)\n   - Trim strings, lowercase email\n   - Split comma-separated fields\n     into arrays\n   - Convert types (boolean, number)\n   - Apply defaults\n\n2. Insert Candidates (Supabase)\n   - Table: annmar_recr_candidate_profiles\n   - 16 fields mapped\n   - One insert per valid row\n\n3. Aggregate Results\n   - Combines all inserted rows\n     into single item for reporting\n\n4. Build Import Report (Code)\n   - HTML email with import stats\n   - Lists any validation errors\n\n5. Send Import Report (Gmail)\n   - To: admin@annmarconsulting.com",
+        "height": 560,
+        "width": 768,
+        "color": 3
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000018",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1520, 32]
+    },
+    {
+      "parameters": {
+        "content": "## REPORTING\n============\n\nTRUE branch: Import Report\n- X candidates imported successfully\n- Y rows had validation errors\n- Detailed error table if any\n\nFALSE branch: Validation Error Report\n- All rows failed validation\n- Full error listing by row\n- Required field reference\n\nBoth reports sent to:\nadmin@annmarconsulting.com",
+        "height": 360,
+        "width": 576,
+        "color": 4
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000019",
+      "name": "Sticky Note4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2672, 200]
+    },
+    {
+      "parameters": {
+        "content": "## ERROR HANDLER\n================\n\nCatches any unexpected workflow errors\n(e.g., Supabase connection failure,\nGoogle Sheets API error) and sends\nan alert email to admin.\n\nINCLUDES:\n- Workflow name\n- Failed node name\n- Execution ID\n- Error message\n- Timestamp\n\nSENDS TO:\nadmin@annmarconsulting.com",
+        "height": 400,
+        "width": 800,
+        "color": 6
+      },
+      "id": "d7e8f9a0-1b2c-4d3e-a5f6-710000000020",
+      "name": "Sticky Note5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [64, 1000]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Candidates Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Candidates Sheet": {
+      "main": [
+        [
+          {
+            "node": "Validate Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Rows": {
+      "main": [
+        [
+          {
+            "node": "IF: Any Valid Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Any Valid Rows": {
+      "main": [
+        [
+          {
+            "node": "Transform for Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Validation Error Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform for Supabase": {
+      "main": [
+        [
+          {
+            "node": "Insert Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Candidates": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Results": {
+      "main": [
+        [
+          {
+            "node": "Build Import Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Import Report": {
+      "main": [
+        [
+          {
+            "node": "Send Import Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Validation Error Report": {
+      "main": [
+        [
+          {
+            "node": "Send Error Report Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "current"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "annmar-sheets-import-workflow-v1"
+  },
+  "tags": [
+    {
+      "name": "AnnMar",
+      "id": "annmar-tag"
+    },
+    {
+      "name": "Google Sheets",
+      "id": "sheets-tag"
+    },
+    {
+      "name": "Import",
+      "id": "import-tag"
+    }
+  ]
+}
