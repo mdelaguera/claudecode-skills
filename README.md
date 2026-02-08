@@ -1,6 +1,6 @@
 # Claude Code Skills & Agents
 
-Reusable Claude Code skills, AI agent framework, n8n workflow templates, and domain utilities built for the NuWorld project ecosystem.
+Reusable Claude Code skills, AI agent framework, n8n workflow templates, and domain utilities built for project ecosystems.
 
 ## Repository Structure
 
